@@ -5,6 +5,14 @@ import { LEVELS, MIN_PLAYERS_TWO_UNDERCOVERS } from '../shared/game.js';
 
 export const screen = (key, ...children) => h('main', { class: 'screen', 'data-key': key }, ...children);
 
+// Demande un effet à l'arrivée sur cet écran.
+export const withEffect = (element, effect) => {
+  if (effect) element.dataset.fx = effect;
+  return element;
+};
+
+export const winEffect = (winner) => (winner === 'joueurs' ? 'win-players' : 'win-undercover');
+
 export const button = (label, onclick, { kind = 'primary', disabled = false, key } = {}) =>
   h('button', { type: 'button', class: `btn btn-${kind}`, onclick, disabled, 'data-key': key }, label);
 
@@ -161,14 +169,33 @@ export function ballotList(players, ballots) {
         h('span', { class: 'count', 'aria-label': `${voters.length} voix` }, voters.length))));
 }
 
-export function starterName(players, turn) {
+// Les joueurs encore en jeu, dans l'ordre de parole.
+export function speakingOrder(players, turn) {
   const alive = players.filter((p) => p.alive);
-  return alive[(turn * 7 + alive.length * 3) % alive.length]?.name;
+  const first = (turn * 7 + alive.length * 3) % alive.length;
+  return [...alive.slice(first), ...alive.slice(0, first)];
+}
+
+export const starterName = (players, turn) => speakingOrder(players, turn)[0]?.name;
+
+// Après les doigts : chaque joueur a son propre choix à justifier.
+export function pointingList(players, designations, turn) {
+  return h('ol', { class: 'pointing' },
+    speakingOrder(players, turn).map((p) => {
+      const target = designations?.[p.id];
+      return h('li', {},
+        h('strong', {}, p.name),
+        h('span', { class: 'finger', 'aria-label': 'pointe' }, '👉'),
+        target
+          ? h('span', { class: 'target' }, target === p.id ? 'soi-même' : nameOf(players, target))
+          : h('span', { class: 'muted' }, 'personne'));
+    }));
 }
 
 export function resultSummary(players, lastResult) {
   if (!lastResult?.eliminatedId) {
     return [
+      h('p', { class: 'stamp' }, 'Égalité !'),
       h('h1', {}, 'Nouvelle égalité'),
       h('p', { class: 'lead' }, 'Personne n’est éliminé.'),
       ballotList(players, lastResult?.votes),
@@ -176,6 +203,8 @@ export function resultSummary(players, lastResult) {
   }
   const name = nameOf(players, lastResult.eliminatedId);
   return [
+    h('p', { class: lastResult.wasUndercover ? 'stamp stamp-found' : 'stamp' },
+      lastResult.wasUndercover ? 'Démasqué !' : 'Raté !'),
     h('h1', {}, `${name} sort du jeu`),
     h('p', { class: lastResult.wasUndercover ? 'lead accent' : 'lead' },
       lastResult.wasUndercover

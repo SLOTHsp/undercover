@@ -54,13 +54,15 @@ function morph(from, to) {
 
 let currentKey = null;
 
-export function mount(root, screen) {
+export function mount(root, screen, onEnter) {
   const key = screen.dataset.key;
+  const effect = screen.dataset.fx;
   if (!root.firstElementChild) root.append(screen);
   else morph(root.firstElementChild, screen);
   if (key !== currentKey) {
     currentKey = key;
     window.scrollTo(0, 0);
+    onEnter?.(effect);
   }
 }
 

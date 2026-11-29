@@ -2,11 +2,13 @@ import { h, mount } from './dom.js';
 import { screen, button } from './components.js';
 import { createSolo } from './solo.js';
 import { createMulti } from './multi.js';
+import { playEffect } from './effects.js';
 
 const root = document.getElementById('app');
 let mode = 'home';
 
-const render = () => mount(root, mode === 'solo' ? solo.view() : mode === 'multi' ? multi.view() : home());
+const render = () =>
+  mount(root, mode === 'solo' ? solo.view() : mode === 'multi' ? multi.view() : home(), playEffect);
 
 function go(next) {
   if (mode === 'solo') solo.hide();
@@ -24,7 +26,8 @@ function home() {
   const step = (title, text) => h('li', {}, h('strong', {}, title), ' ', text);
   return screen('home',
     h('div', { class: 'hero' },
-      h('h1', { class: 'title' }, 'Undercover'),
+      h('h1', { class: 'title', 'aria-label': 'Undercover' },
+        [...'Undercover'].map((letter) => h('span', { 'aria-hidden': 'true' }, letter))),
       h('p', { class: 'lead' }, 'Une seule question est différente. Personne ne sait qui l’a reçue.')),
     h('div', { class: 'modes' },
       button('Chacun son téléphone', () => go('multi')),
@@ -34,7 +37,7 @@ function home() {
       h('ol', {},
         step('Lisez en secret.', 'Tout le monde reçoit la même question, sauf l’undercover.'),
         step('Pointez du doigt', 'la personne qui répond le mieux à votre question, vous compris.'),
-        step('Justifiez-vous.', 'Quelqu’un dit des choses étranges ?'),
+        step('Justifiez-vous.', 'Chacun explique son propre choix. Quelqu’un dit des choses étranges ?'),
         step('Votez', 'pour éliminer l’undercover. S’il ne reste que deux joueurs, il gagne.'))));
 }
 

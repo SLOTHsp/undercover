@@ -6,7 +6,7 @@ Un jeu de soirée pour adultes. Tout le monde reçoit la même question « Qui d
 
 1. Chacun lit sa question en secret.
 2. Tout le monde pointe du doigt une personne (soi-même compris), en même temps.
-3. Chacun se justifie.
+3. Chacun explique son propre choix, à tour de rôle.
 4. On vote contre une personne, qui sort du jeu. En cas d’égalité, on revote entre les ex æquo ; une nouvelle égalité n’élimine personne.
 5. Si l’undercover est toujours là, l’hôte choisit : même question ou nouvelle question. L’undercover ne change pas.
 

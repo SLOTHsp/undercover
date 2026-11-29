@@ -3,6 +3,7 @@
 import { h, store } from './dom.js';
 import * as G from '../shared/game.js';
 import * as C from './components.js';
+import { countdown } from './effects.js';
 
 const KEY = 'uc.solo';
 
@@ -114,6 +115,7 @@ export function createSolo({ render, goHome }) {
     C.screen(key,
       C.topbar('Accueil', goHome),
       h('div', { class: 'center' },
+        h('p', { class: 'phone', 'aria-hidden': 'true' }, '📱'),
         h('p', { class: 'lead' }, 'Passez le téléphone à'),
         h('p', { class: 'huge' }, name),
         C.button(label, onReady),
@@ -197,9 +199,10 @@ export function createSolo({ render, goHome }) {
       return C.screen('point',
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, 'Pointez du doigt'),
-        h('p', { class: 'lead' }, 'À trois, chacun désigne la personne qui répond le mieux à sa question. Vous pouvez vous désigner vous-même.'),
-        h('p', { class: 'countdown', 'aria-hidden': 'true' }, 'Un, deux, trois.'),
-        C.button('C’est fait, on se justifie', () => run(() => G.closeDesignation(game))),
+        h('p', { class: 'lead' }, 'À la fin du décompte, chacun désigne la personne qui répond le mieux à sa question. Vous pouvez vous désigner vous-même.'),
+        h('p', { class: 'big-finger', 'aria-hidden': 'true' }, '👉'),
+        C.button('Lancer le décompte', countdown),
+        C.button('C’est fait, on se justifie', () => run(() => G.closeDesignation(game)), { kind: 'secondary' }),
         peekButton(),
         abandon());
     }
@@ -207,7 +210,10 @@ export function createSolo({ render, goHome }) {
       return C.screen('debate',
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, 'Justifiez-vous'),
-        h('p', { class: 'lead' }, `${C.starterName(game.players, game.questionNumber)} commence. Ensuite, trouvez qui n’avait pas la même question.`),
+        h('p', { class: 'lead' }, 'Chacun son tour, expliquez pourquoi vous avez désigné cette personne.'),
+        h('p', {}, 'Premier à parler'),
+        h('p', { class: 'huge bounce' }, C.starterName(game.players, game.questionNumber)),
+        h('p', { class: 'muted' }, 'Ensuite, trouvez qui n’avait pas la même question.'),
         C.button('Passer au vote', () => run(() => G.startVote(game))),
         peekButton(),
         abandon());
@@ -248,7 +254,7 @@ export function createSolo({ render, goHome }) {
         C.button('Garder la même question', () => run(() => G.nextTurn(game, true)), { kind: 'secondary' }),
         abandon());
     }
-    return C.screen('end',
+    return C.withEffect(C.screen('end',
       C.topbar('Accueil', goHome),
       C.endSummary(game),
       C.button('Rejouer avec les mêmes joueurs', () => run(() => {
@@ -261,7 +267,8 @@ export function createSolo({ render, goHome }) {
         });
         data.readers = data.game.question ? data.game.players.map((p) => p.id) : [];
       })),
-      C.button('Changer les joueurs ou les réglages', quitGame, { kind: 'secondary' }));
+      C.button('Changer les joueurs ou les réglages', quitGame, { kind: 'secondary' })),
+    C.winEffect(game.winner));
   }
 
   // Un nouveau départ remet le suivi du maître du jeu à zéro.

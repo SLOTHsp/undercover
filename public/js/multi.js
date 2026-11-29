@@ -341,12 +341,13 @@ export function createMulti({ render, goHome }) {
     }
 
     if (game.phase === 'debate') {
-      return wrap(
-        h('h1', {}, 'Les doigts sont levés'),
-        C.ballotList(game.players, game.designations),
-        h('p', { class: 'lead' }, `${C.starterName(game.players, game.questionNumber)} commence à se justifier. Trouvez qui n’avait pas la même question.`),
+      return C.withEffect(wrap(
+        h('h1', {}, 'Justifiez-vous'),
+        h('p', { class: 'lead' }, `Chacun explique son propre choix, dans cet ordre. ${C.starterName(game.players, game.questionNumber)} commence.`),
+        C.pointingList(game.players, game.designations, game.questionNumber),
+        h('p', { class: 'muted' }, 'Ensuite, trouvez qui n’avait pas la même question.'),
         card(),
-        you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : waitHost());
+        you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : waitHost()), 'point');
     }
 
     if (game.phase === 'vote') {
@@ -384,9 +385,9 @@ export function createMulti({ render, goHome }) {
           : waitHost());
     }
 
-    return wrap(
+    return C.withEffect(wrap(
       C.endSummary(game),
-      you.isHost ? C.button('Nouvelle partie', () => act({ type: 'lobby' })) : waitHost());
+      you.isHost ? C.button('Nouvelle partie', () => act({ type: 'lobby' })) : waitHost()), C.winEffect(game.winner));
   }
 
   return {
