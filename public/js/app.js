@@ -1,0 +1,52 @@
+import { h, mount } from './dom.js';
+import { screen, button } from './components.js';
+import { createSolo } from './solo.js';
+import { createMulti } from './multi.js';
+
+const root = document.getElementById('app');
+let mode = 'home';
+
+const render = () => mount(root, mode === 'solo' ? solo.view() : mode === 'multi' ? multi.view() : home());
+
+function go(next) {
+  if (mode === 'solo') solo.hide();
+  mode = next;
+  history.replaceState(null, '', next === 'home' ? location.pathname : `${location.pathname}${location.search}#${next}`);
+  if (next === 'multi') multi.open();
+  render();
+}
+
+const goHome = () => go('home');
+const solo = createSolo({ render, goHome });
+const multi = createMulti({ render, goHome });
+
+function home() {
+  const step = (title, text) => h('li', {}, h('strong', {}, title), ' ', text);
+  return screen('home',
+    h('div', { class: 'hero' },
+      h('h1', { class: 'title' }, 'Undercover'),
+      h('p', { class: 'lead' }, 'Une seule question est différente. Personne ne sait qui l’a reçue.')),
+    h('div', { class: 'modes' },
+      button('Chacun son téléphone', () => go('multi')),
+      button('Un seul téléphone', () => go('solo'), { kind: 'secondary' })),
+    h('details', { class: 'rules' },
+      h('summary', {}, 'Comment jouer'),
+      h('ol', {},
+        step('Lisez en secret.', 'Tout le monde reçoit la même question, sauf l’undercover.'),
+        step('Pointez du doigt', 'la personne qui répond le mieux à votre question, vous compris.'),
+        step('Justifiez-vous.', 'Quelqu’un dit des choses étranges ?'),
+        step('Votez', 'pour éliminer l’undercover. S’il ne reste que deux joueurs, il gagne.'))));
+}
+
+// Un lien d’invitation ouvre directement l’écran pour rejoindre.
+const invite = new URLSearchParams(location.search).get('partie');
+if (invite) {
+  mode = 'multi';
+  multi.open(invite.slice(0, 4));
+} else if (location.hash === '#solo' || location.hash === '#multi') {
+  mode = location.hash.slice(1);
+  if (mode === 'multi') multi.open();
+}
+render();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

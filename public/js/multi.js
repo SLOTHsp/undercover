@@ -1,0 +1,402 @@
+// Mode plusieurs téléphones : l'écran reflète l'état envoyé par le serveur.
+
+import { h, store } from './dom.js';
+import * as G from '../shared/game.js';
+import * as C from './components.js';
+
+const SESSION = 'uc.session';
+const NAME = 'uc.name';
+
+function loadSocketClient() {
+  if (window.io) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/socket.io/socket.io.js';
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error('indisponible'));
+    };
+    document.head.append(script);
+  });
+}
+
+export function createMulti({ render, goHome }) {
+  let socket = null;
+  let state = null;
+  let online = false;
+  let busy = false;
+  let ui = {};
+  let uiKey = '';
+  let form = { name: store.get(NAME) ?? '', code: '' };
+
+  const session = () => store.get(SESSION, 'sessionStorage') ?? null;
+  const lastSession = () => store.get(SESSION);
+  const saveSession = (value) => {
+    store.set(SESSION, value, 'sessionStorage');
+    store.set(SESSION, value);
+  };
+  const update = (changes) => {
+    Object.assign(ui, changes);
+    render();
+  };
+  const reset = (error) => {
+    state = null;
+    ui = { error };
+    uiKey = '';
+    history.replaceState(null, '', location.pathname);
+    render();
+  };
+
+  async function connect() {
+    if (socket) return;
+    await loadSocketClient();
+    if (socket) return;
+    socket = window.io({ reconnectionDelayMax: 3000 });
+    socket.on('connect', () => {
+      online = true;
+      const current = session();
+      if (current) resume(current);
+      render();
+    });
+    socket.on('disconnect', () => {
+      online = false;
+      render();
+    });
+    socket.on('state', (next) => {
+      state = next;
+      // Les choix en cours sont oubliés quand on change d'étape.
+      const g = next.game;
+      const key = g ? `${g.phase}-${g.questionNumber}-${Boolean(g.candidates)}` : 'lobby';
+      if (key !== uiKey) {
+        const sameQuestion = g && ui.question === g.questionNumber;
+        ui = { open: sameQuestion ? ui.open : false, question: g?.questionNumber };
+        uiKey = key;
+      }
+      render();
+    });
+    socket.on('removed', () => {
+      saveSession(null);
+      reset('Vous avez quitté la partie.');
+    });
+  }
+
+  const send = (event, payload) =>
+    new Promise((resolve) => {
+      // Une action faite hors ligne serait rejouée trop tard : on la refuse tout de suite.
+      if (!socket.connected && (event === 'action' || event === 'leave')) {
+        resolve({ ok: false, error: 'Connexion perdue. Réessayez dans un instant.' });
+        return;
+      }
+      socket.timeout(8000).emit(event, payload, (timeout, reply) =>
+        resolve(timeout ? { ok: false, error: 'Le serveur ne répond pas. Réessayez.' } : reply));
+    });
+
+  async function resume(current) {
+    const reply = await send('resume', current);
+    if (!reply.ok) {
+      saveSession(null);
+      reset(reply.error);
+    }
+  }
+
+  async function enter(event, payload) {
+    if (busy) return;
+    if (!G.cleanName(payload.name)) return update({ error: 'Écrivez votre prénom.' });
+    busy = true;
+    update({ error: null });
+    try {
+      await connect();
+      const reply = await send(event, payload);
+      if (!reply.ok) update({ error: reply.error });
+      else {
+        saveSession({ code: reply.code, token: reply.token });
+        store.set(NAME, G.cleanName(payload.name));
+        history.replaceState(null, '', `${location.pathname}?partie=${reply.code}`);
+      }
+    } catch {
+      update({ error: 'Serveur injoignable. Vérifiez la connexion, ou jouez sur un seul téléphone.' });
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function act(action) {
+    const reply = await send('action', action);
+    update({ error: reply.ok ? null : reply.error });
+  }
+
+  async function leave() {
+    await send('leave', {});
+    saveSession(null);
+    reset(null);
+    goHome();
+  }
+
+  // Appelé à l'ouverture de l'écran.
+  async function open(code) {
+    if (code) form.code = code.toUpperCase();
+    const saved = session();
+    if (saved && (!code || saved.code === code.toUpperCase())) {
+      try {
+        await connect();
+      } catch {
+        update({ error: 'Serveur injoignable.' });
+      }
+    } else if (saved) {
+      store.set(SESSION, null, 'sessionStorage');
+    }
+    render();
+  }
+
+  function entry() {
+    const previous = lastSession();
+    const input = (name, props) =>
+      h('input', { ...props, value: form[name], oninput: (e) => (form[name] = e.target.value) });
+    const invited = Boolean(new URLSearchParams(location.search).get('partie'));
+    return C.screen('entry',
+      C.topbar('Accueil', goHome),
+      h('h1', {}, invited ? 'Rejoindre la partie' : 'Chacun son téléphone'),
+      h('form', {
+        onsubmit: (e) => {
+          e.preventDefault();
+          if (form.code.trim()) enter('join', { name: form.name, code: form.code });
+          else update({ error: 'Écrivez le code de la partie, ou créez-en une nouvelle.' });
+        },
+      },
+        h('label', { class: 'field' }, h('span', {}, 'Votre prénom'),
+          input('name', { maxlength: G.NAME_MAX, autocomplete: 'nickname' })),
+        h('label', { class: 'field' }, h('span', {}, 'Code de la partie'),
+          input('code', { class: 'code-input', maxlength: 4, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCD' })),
+        C.errorLine(ui.error),
+        h('button', { type: 'submit', class: 'btn btn-primary', disabled: busy }, 'Rejoindre')),
+      h('div', { class: 'divider' }),
+      C.button('Créer une nouvelle partie', () => enter('create', { name: form.name }), { kind: 'secondary', disabled: busy }),
+      previous
+        ? C.button(`Reprendre la partie ${previous.code}`, async () => {
+            store.set(SESSION, previous, 'sessionStorage');
+            try {
+              await connect();
+              if (online) await resume(previous);
+            } catch {
+              update({ error: 'Serveur injoignable.' });
+            }
+          }, { kind: 'quiet' })
+        : null);
+  }
+
+  const link = () => `${location.origin}${location.pathname}?partie=${state.code}`;
+
+  async function share() {
+    try {
+      if (navigator.share) await navigator.share({ title: 'Undercover', text: `Rejoins ma partie ${state.code}`, url: link() });
+      else {
+        await navigator.clipboard.writeText(link());
+        update({ copied: true });
+      }
+    } catch {
+      update({ showLink: true });
+    }
+  }
+
+  const leaveButton = () => C.confirmButton(ui, 'leave', 'Quitter la partie', 'Confirmer le départ', leave, render);
+
+  function lobby() {
+    const { you, players, settings, gmId } = state;
+    const custom = settings.source === 'custom';
+    const ready = players.filter((p) => p.connected && !(custom && p.id === gmId));
+    const host = players.find((p) => p.isHost);
+    const blocker =
+      custom && !players.some((p) => p.id === gmId && p.connected) ? 'Choisissez un maître du jeu.'
+      : ready.length < G.MIN_PLAYERS ? `Il faut au moins ${G.MIN_PLAYERS} joueurs.`
+      : ready.length > G.MAX_PLAYERS ? `${G.MAX_PLAYERS} joueurs maximum.`
+      : null;
+
+    return C.screen('lobby',
+      h('div', { class: 'invite' },
+        h('p', { class: 'muted' }, 'Code de la partie'),
+        h('p', { class: 'code' }, state.code),
+        C.button(ui.copied ? 'Lien copié' : 'Partager le lien', share, { kind: 'secondary' }),
+        ui.showLink ? h('p', { class: 'link-text' }, link()) : null),
+      state.notice ? h('p', { class: 'notice' }, state.notice) : null,
+      h('h2', {}, `Autour de la table : ${players.length}`),
+      h('ul', { class: 'roster' }, players.map((p) =>
+        h('li', { class: p.connected ? '' : 'away' },
+          h('span', {}, p.name, p.id === you.id ? ' (vous)' : ''),
+          p.isHost ? h('span', { class: 'tag' }, 'hôte') : null,
+          custom && p.id === gmId ? h('span', { class: 'tag' }, 'maître du jeu') : null,
+          p.connected ? null : h('span', { class: 'tag' }, 'absent'),
+          you.isHost && p.id !== you.id
+            ? C.confirmButton(ui, `kick-${p.id}`, 'Retirer', 'Confirmer', () => act({ type: 'kick', playerId: p.id }), render, 'link')
+            : null))),
+      C.settingsPanel({
+        settings,
+        playerCount: ready.length,
+        editable: you.isHost,
+        onChange: (next) => act({ type: 'settings', settings: next }),
+        gmOptions: players,
+        gmId,
+        onGm: (id) => act({ type: 'settings', settings, gmId: id }),
+      }),
+      C.errorLine(ui.error),
+      you.isHost
+        ? [C.button('Commencer la partie', () => act({ type: 'start' }), { disabled: Boolean(blocker) }),
+           blocker ? h('p', { class: 'muted small' }, blocker) : null]
+        : h('p', { class: 'waiting' }, `En attente de ${host?.name ?? 'l’hôte'}.`),
+      leaveButton());
+  }
+
+  const progress = (done, total, verb) => h('p', { class: 'muted', role: 'status' }, `${done} sur ${total} ont ${verb}.`);
+
+  // Outils de l'hôte pendant la partie.
+  function manage() {
+    const { you, players, game } = state;
+    if (!you.isHost) return null;
+    const rows = players
+      .filter((p) => p.id !== you.id)
+      .map((p) =>
+        h('li', {},
+          h('span', {}, p.name),
+          p.connected ? null : h('span', { class: 'tag' }, p.freed ? 'place libérée' : 'absent'),
+          !p.connected && !p.freed
+            ? h('button', { type: 'button', class: 'link', onclick: () => act({ type: 'free', playerId: p.id }) }, 'Libérer sa place')
+            : null,
+          C.confirmButton(ui, `kick-${p.id}`, 'Exclure', 'Confirmer', () => act({ type: 'kick', playerId: p.id }), render, 'link')));
+    return h('details', { class: 'manage' },
+      h('summary', {}, 'Gérer la partie'),
+      h('p', { class: 'muted small' }, 'Un joueur a changé de téléphone ? Libérez sa place, puis il rejoint avec le même prénom.'),
+      h('ul', { class: 'roster' }, rows),
+      game.phase !== 'end'
+        ? C.confirmButton(ui, 'stop', 'Arrêter et revenir au salon', 'Confirmer l’arrêt', () => act({ type: 'lobby' }), render)
+        : null);
+  }
+
+  function gmPanel(game) {
+    if (!game.isGM) return null;
+    const names = game.players.filter((p) => p.undercover).map((p) => p.name).join(' et ');
+    return h('section', { class: 'gm' },
+      h('h2', {}, 'Vous êtes maître du jeu'),
+      h('p', {}, 'Undercover : ', h('strong', { class: 'accent' }, names)),
+      game.gmQuestion
+        ? h('dl', {},
+            h('dt', {}, 'Joueurs'), h('dd', {}, game.gmQuestion.common),
+            h('dt', {}, 'Undercover'), h('dd', {}, game.gmQuestion.trap))
+        : null);
+  }
+
+  function play() {
+    const { you, game } = state;
+    const host = state.players.find((p) => p.isHost);
+    const alive = game.players.filter((p) => p.alive);
+    const active = game.inGame && game.alive;
+    const card = () =>
+      game.myQuestion ? C.secretCard(game.myQuestion, ui.open, () => update({ open: !ui.open })) : null;
+    const status = !game.inGame
+      ? (game.isGM ? null : h('p', { class: 'notice' }, 'Partie en cours. Vous jouerez à la prochaine.'))
+      : game.alive || game.phase === 'end' ? null
+      : h('p', { class: 'notice' }, 'Vous êtes hors jeu : regardez la suite sans rien dévoiler.');
+    const waitHost = () => (you.isHost ? null : h('p', { class: 'waiting' }, `En attente de ${host?.name ?? 'l’hôte'}.`));
+    const key = `${game.phase}-${game.questionNumber}-${Boolean(game.candidates)}`;
+    const wrap = (...children) =>
+      C.screen(key,
+        h('header', { class: 'topbar' },
+          h('span', {}, `Partie ${state.code}`),
+          h('span', { class: 'muted' }, game.questionNumber ? `Question ${game.questionNumber}` : you.name)),
+        status,
+        children,
+        C.errorLine(ui.error),
+        gmPanel(game),
+        manage(),
+        leaveButton());
+
+    if (game.phase === 'writing') {
+      return game.isGM
+        ? wrap(
+            h('h1', {}, 'À vous d’écrire'),
+            h('p', { class: 'muted' }, 'Changez un seul détail pour semer le doute.'),
+            C.questionForm(ui, (questions) => act({ type: 'write', ...questions })))
+        : wrap(h('h1', {}, 'Patience'), h('p', { class: 'lead' }, `${game.gm.name} écrit les questions.`));
+    }
+
+    if (game.phase === 'designation') {
+      const picked = ui.target ?? game.myDesignation;
+      const target = alive.find((p) => p.id === picked);
+      const sent = game.myDesignation && picked === game.myDesignation;
+      return wrap(
+        card(),
+        active ? null : h('h1', {}, 'Les joueurs désignent'),
+        active
+          ? [h('h2', {}, 'Qui pointez-vous du doigt ?'),
+             C.playerPicker(alive, picked ? [picked] : [], (id) => update({ target: id }), { youId: you.id }),
+             C.button(
+               sent ? `Vous pointez ${target?.name}` : target ? `Pointer ${target.name}` : 'Choisissez une personne',
+               () => act({ type: 'designate', targetId: target.id }),
+               { disabled: !target || sent })]
+          : null,
+        progress(game.designated.length, alive.length, 'choisi'),
+        you.isHost && game.designated.length
+          ? C.confirmButton(ui, 'reveal', 'Révéler sans attendre', 'Confirmer la révélation', () => act({ type: 'reveal' }), render, 'secondary')
+          : null);
+    }
+
+    if (game.phase === 'debate') {
+      return wrap(
+        h('h1', {}, 'Les doigts sont levés'),
+        C.ballotList(game.players, game.designations),
+        h('p', { class: 'lead' }, `${C.starterName(game.players, game.questionNumber)} commence à se justifier. Trouvez qui n’avait pas la même question.`),
+        card(),
+        you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : waitHost());
+    }
+
+    if (game.phase === 'vote') {
+      const revote = Boolean(game.candidates);
+      const options = alive.filter((p) => p.id !== you.id && (!revote || game.candidates.includes(p.id)));
+      const picked = ui.target ?? game.myVote;
+      const target = options.find((p) => p.id === picked);
+      const sent = game.myVote && picked === game.myVote;
+      return wrap(
+        h('h1', {}, revote ? 'Égalité : on revote' : 'Votez'),
+        revote
+          ? [h('p', { class: 'lead' }, 'Départagez les ex æquo.'), C.ballotList(game.players, game.lastResult?.votes)]
+          : h('p', { class: 'lead' }, 'Qui est l’undercover ? Les votes sont révélés en même temps.'),
+        active
+          ? [C.playerPicker(options, picked ? [picked] : [], (id) => update({ target: id })),
+             C.button(
+               sent ? `Vous votez contre ${target?.name}` : target ? `Voter contre ${target.name}` : 'Choisissez une personne',
+               () => act({ type: 'vote', targetId: target.id }),
+               { disabled: !target || sent })]
+          : null,
+        progress(game.voted.length, alive.length, 'voté'),
+        card(),
+        you.isHost && game.voted.length
+          ? C.confirmButton(ui, 'count', 'Dépouiller sans attendre', 'Confirmer le dépouillement', () => act({ type: 'count' }), render, 'secondary')
+          : null);
+    }
+
+    if (game.phase === 'result') {
+      return wrap(
+        C.resultSummary(game.players, game.lastResult),
+        card(),
+        you.isHost
+          ? [C.button('Nouvelle question', () => act({ type: 'next', sameQuestion: false })),
+             C.button('Garder la même question', () => act({ type: 'next', sameQuestion: true }), { kind: 'secondary' })]
+          : waitHost());
+    }
+
+    return wrap(
+      C.endSummary(game),
+      you.isHost ? C.button('Nouvelle partie', () => act({ type: 'lobby' })) : waitHost());
+  }
+
+  return {
+    open,
+    view: () => {
+      const body = !state ? entry() : state.game ? play() : lobby();
+      if (state && !online) {
+        body.prepend(h('p', { class: 'offline', role: 'status', 'data-key': 'offline' }, 'Reconnexion en cours…'));
+      }
+      return body;
+    },
+  };
+}

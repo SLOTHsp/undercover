@@ -1,0 +1,294 @@
+// Règles du jeu, partagées entre le serveur (plusieurs téléphones)
+// et le navigateur (un seul téléphone). Aucune dépendance.
+
+import { FAMILIES } from './questions.js';
+
+export const MIN_PLAYERS = 3;
+export const MAX_PLAYERS = 12;
+export const MIN_PLAYERS_TWO_UNDERCOVERS = 6;
+export const LEVELS = [
+  { id: 'soft', label: 'Soft' },
+  { id: 'trash', label: 'Trash' },
+  { id: 'adulte', label: '+18' },
+];
+export const NAME_MAX = 16;
+export const QUESTION_MAX = 240;
+
+export class GameError extends Error {}
+
+const fail = (message) => {
+  throw new GameError(message);
+};
+
+const randomInt = (rng, n) => Math.floor(rng() * n);
+const pick = (rng, list) => list[randomInt(rng, list.length)];
+
+export function cleanName(raw) {
+  return String(raw ?? '').replace(/[\u0000-\u001f\u007f{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+}
+
+export const sameName = (a, b) =>
+  a.localeCompare(b, 'fr', { sensitivity: 'base' }) === 0;
+
+export function cleanQuestion(raw) {
+  return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, QUESTION_MAX);
+}
+
+export function defaultSettings() {
+  return { source: 'catalogue', levels: ['soft', 'trash', 'adulte'], undercovers: 1 };
+}
+
+export function cleanSettings(raw, previous = defaultSettings()) {
+  const next = { ...previous };
+  if (raw?.source === 'catalogue' || raw?.source === 'custom') next.source = raw.source;
+  if (Array.isArray(raw?.levels)) {
+    const levels = LEVELS.map((l) => l.id).filter((id) => raw.levels.includes(id));
+    if (levels.length) next.levels = levels;
+  }
+  if (raw?.undercovers === 1 || raw?.undercovers === 2) next.undercovers = raw.undercovers;
+  return next;
+}
+
+// « de {joueur} » devient « d’Alice » devant une voyelle ou un H.
+export function fillPlayer(text, name) {
+  const elide = /^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) && !/^y[aeiouéè]/i.test(name);
+  return text
+    .replace(/\b([Dd])e \{joueur\}/g, (_, d) => (elide ? `${d}’${name}` : `${d}e ${name}`))
+    .replaceAll('{joueur}', name);
+}
+
+export function renderQuestion(family, i, j) {
+  return family.s.replace('{a}', family.a[i]).replace('{b}', family.b[j]);
+}
+
+// Deux questions d’une même famille qui ne diffèrent que par un seul élément.
+const ONE_DIFFERENCE_PAIRS = [
+  [[0, 0], [0, 1]],
+  [[1, 0], [1, 1]],
+  [[0, 0], [1, 0]],
+  [[0, 1], [1, 1]],
+];
+
+export function drawQuestion(game, rng = Math.random) {
+  const allowed = FAMILIES.filter((f) => game.settings.levels.includes(f.l));
+  let fresh = allowed.filter((f) => !game.usedFamilies.includes(f.id));
+  if (!fresh.length) {
+    const ids = new Set(allowed.map((f) => f.id));
+    game.usedFamilies = game.usedFamilies.filter((id) => !ids.has(id));
+    fresh = allowed;
+  }
+  const family = pick(rng, fresh);
+  game.usedFamilies.push(family.id);
+  let [first, second] = pick(rng, ONE_DIFFERENCE_PAIRS);
+  if (rng() < 0.5) [first, second] = [second, first];
+  const target = pick(rng, game.players).name;
+  return {
+    familyId: family.id,
+    common: fillPlayer(renderQuestion(family, ...first), target),
+    trap: fillPlayer(renderQuestion(family, ...second), target),
+  };
+}
+
+function resetRound(game) {
+  game.designations = {};
+  game.votes = {};
+  game.candidates = null;
+  game.lastResult = null;
+}
+
+function installQuestion(game, question) {
+  game.question = question;
+  game.history.push({ common: question.common, trap: question.trap });
+  game.questionNumber += 1;
+  game.phase = 'designation';
+}
+
+/**
+ * @param players  [{id, name}] : les joueurs (le maître du jeu n’en fait pas partie)
+ * @param gm       {id, name} obligatoire pour les questions sur mesure
+ */
+export function createGame({ players, settings, gm = null, usedFamilies = [] }, rng = Math.random) {
+  const clean = cleanSettings(settings);
+  if (players.length < MIN_PLAYERS) fail(`Il faut au moins ${MIN_PLAYERS} joueurs.`);
+  if (players.length > MAX_PLAYERS) fail(`${MAX_PLAYERS} joueurs maximum.`);
+  if (clean.undercovers === 2 && players.length < MIN_PLAYERS_TWO_UNDERCOVERS) {
+    fail(`Deux undercovers : il faut au moins ${MIN_PLAYERS_TWO_UNDERCOVERS} joueurs.`);
+  }
+  if (clean.source === 'custom') {
+    if (!gm) fail('Choisissez un maître du jeu.');
+    if (players.some((p) => p.id === gm.id)) fail('Le maître du jeu ne peut pas jouer.');
+  }
+
+  const ids = players.map((p) => p.id);
+  const undercoverIds = new Set();
+  while (undercoverIds.size < clean.undercovers) undercoverIds.add(pick(rng, ids));
+
+  const game = {
+    settings: clean,
+    players: players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      alive: true,
+      undercover: undercoverIds.has(p.id),
+    })),
+    gm: clean.source === 'custom' ? { id: gm.id, name: gm.name } : null,
+    usedFamilies: [...usedFamilies],
+    question: null,
+    questionNumber: 0,
+    history: [],
+    phase: 'writing',
+    winner: null,
+  };
+  resetRound(game);
+  if (clean.source === 'catalogue') installQuestion(game, drawQuestion(game, rng));
+  return game;
+}
+
+export const alivePlayers = (game) => game.players.filter((p) => p.alive);
+export const findPlayer = (game, id) => game.players.find((p) => p.id === id);
+
+function requirePhase(game, phase) {
+  if (game.phase !== phase) fail('Cette action n’est plus possible à ce stade.');
+}
+
+function requireAlive(game, id) {
+  const player = findPlayer(game, id);
+  if (!player || !player.alive) fail('Ce joueur n’est plus dans la partie.');
+  return player;
+}
+
+export function writeQuestions(game, { common, trap }) {
+  requirePhase(game, 'writing');
+  const a = cleanQuestion(common);
+  const b = cleanQuestion(trap);
+  if (!a || !b) fail('Écrivez les deux questions.');
+  if (a.toLocaleLowerCase('fr') === b.toLocaleLowerCase('fr')) {
+    fail('Les deux questions doivent être différentes.');
+  }
+  installQuestion(game, { familyId: null, common: a, trap: b });
+}
+
+export function questionFor(game, playerId) {
+  const player = findPlayer(game, playerId);
+  if (!player || !game.question) return null;
+  return player.undercover ? game.question.trap : game.question.common;
+}
+
+// Désigner quelqu’un, soi-même compris.
+export function designate(game, voterId, targetId) {
+  requirePhase(game, 'designation');
+  requireAlive(game, voterId);
+  requireAlive(game, targetId);
+  game.designations[voterId] = targetId;
+}
+
+export const everyoneDesignated = (game) =>
+  alivePlayers(game).every((p) => game.designations[p.id]);
+
+export function closeDesignation(game) {
+  requirePhase(game, 'designation');
+  game.phase = 'debate';
+}
+
+export function startVote(game) {
+  requirePhase(game, 'debate');
+  game.votes = {};
+  game.candidates = null;
+  game.lastResult = null;
+  game.phase = 'vote';
+}
+
+export function castVote(game, voterId, targetId) {
+  requirePhase(game, 'vote');
+  requireAlive(game, voterId);
+  requireAlive(game, targetId);
+  if (voterId === targetId) fail('On ne peut pas voter contre soi-même.');
+  if (game.candidates && !game.candidates.includes(targetId)) {
+    fail('Le revote porte uniquement sur les ex æquo.');
+  }
+  game.votes[voterId] = targetId;
+}
+
+export const everyoneVoted = (game) => alivePlayers(game).every((p) => game.votes[p.id]);
+
+// Dépouille les votes saisis dans l’application.
+export function closeVote(game) {
+  requirePhase(game, 'vote');
+  const tally = {};
+  for (const target of Object.values(game.votes)) tally[target] = (tally[target] || 0) + 1;
+  const counts = Object.values(tally);
+  if (!counts.length) fail('Personne n’a encore voté.');
+  const max = Math.max(...counts);
+  const top = Object.keys(tally).filter((id) => tally[id] === max);
+  const votes = { ...game.votes };
+  if (top.length === 1) eliminate(game, top[0], votes);
+  else declareTie(game, top, votes);
+}
+
+// Égalité : un revote entre les ex æquo, puis personne n’est éliminé.
+export function declareTie(game, ids, votes = {}) {
+  requirePhase(game, 'vote');
+  if (game.candidates) {
+    game.lastResult = { eliminatedId: null, wasUndercover: false, votes };
+    game.phase = 'result';
+    return;
+  }
+  const unique = [...new Set(ids)];
+  if (unique.length < 2) fail('Une égalité concerne au moins deux joueurs.');
+  unique.forEach((id) => requireAlive(game, id));
+  game.candidates = unique;
+  game.votes = {};
+  game.lastResult = { tie: unique, votes };
+}
+
+function winnerOf(game) {
+  const alive = alivePlayers(game);
+  const hidden = alive.filter((p) => p.undercover).length;
+  if (!hidden) return 'joueurs';
+  if (alive.length <= 2) return 'undercover';
+  return null;
+}
+
+export function eliminate(game, targetId, votes = {}) {
+  requirePhase(game, 'vote');
+  const target = requireAlive(game, targetId);
+  if (game.candidates && !game.candidates.includes(targetId)) {
+    fail('Le revote porte uniquement sur les ex æquo.');
+  }
+  target.alive = false;
+  game.lastResult = { eliminatedId: targetId, wasUndercover: target.undercover, votes };
+  game.winner = winnerOf(game);
+  game.phase = game.winner ? 'end' : 'result';
+}
+
+// Après un vote : même question ou nouvelle question. L’undercover ne change pas.
+export function nextTurn(game, sameQuestion, rng = Math.random) {
+  requirePhase(game, 'result');
+  resetRound(game);
+  if (sameQuestion) {
+    game.phase = 'designation';
+  } else if (game.settings.source === 'custom') {
+    game.question = null;
+    game.phase = 'writing';
+  } else {
+    installQuestion(game, drawQuestion(game, rng));
+  }
+}
+
+// Un joueur quitte la partie en cours.
+export function removePlayer(game, id) {
+  if (game.phase === 'end') fail('La partie est terminée.');
+  const player = requireAlive(game, id);
+  player.alive = false;
+  delete game.designations[id];
+  delete game.votes[id];
+  for (const map of [game.designations, game.votes]) {
+    for (const [voter, target] of Object.entries(map)) if (target === id) delete map[voter];
+  }
+  if (game.candidates) {
+    game.candidates = game.candidates.filter((c) => c !== id);
+    if (game.candidates.length < 2) game.candidates = null;
+  }
+  game.winner = winnerOf(game);
+  if (game.winner) game.phase = 'end';
+}
