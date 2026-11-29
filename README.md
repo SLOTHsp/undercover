@@ -6,14 +6,14 @@ Un jeu de soirée pour adultes. Tout le monde reçoit la même question « Qui d
 
 1. Chacun lit sa question en secret.
 2. Tout le monde pointe du doigt une personne (soi-même compris), en même temps.
-3. Chacun explique son propre choix, à tour de rôle.
+3. Débat ouvert, sans ordre de parole : chacun explique son propre choix.
 4. On vote contre une personne, qui sort du jeu. En cas d’égalité, on revote entre les ex æquo ; une nouvelle égalité n’élimine personne.
 5. Si l’undercover est toujours là, l’hôte choisit : même question ou nouvelle question. L’undercover ne change pas.
 
 Les joueurs gagnent quand tous les undercovers sont trouvés. L’undercover gagne s’il ne reste que deux joueurs. Les questions ne sont révélées qu’à la fin.
 
 - 3 à 12 joueurs, deux undercovers possibles à partir de 6.
-- **Chrono des justifications** réglable dans le menu, de 15 secondes à 5 minutes, ou désactivé (2 minutes au départ). À la fin du temps, l’appli passe au vote.
+- **Chrono des justifications** réglable dans le menu, de 15 secondes à 5 minutes, ou désactivé (2 minutes au départ). Une barre se vide, sans temps affiché. À la fin du temps, l’appli passe au vote.
 - **Un seul téléphone** : on le fait passer, on pointe et on vote en vrai.
 - **Chacun son téléphone** : l’hôte crée la partie et partage le lien ou le code.
 - **Sur mesure** : un maître du jeu, qui ne joue pas, écrit les deux questions.
@@ -61,14 +61,14 @@ npm test
 
 ## Ajouter des questions
 
-Tout est dans `public/shared/questions.js`. Chaque ligne est une famille, dont le jeu tire deux questions proches.
+Tout est dans `public/shared/questions.js`. Chaque ligne est une famille, dont le jeu tire deux questions proches. Toutes commencent par « Qui de nous pourrait » ou « Qui de nous serait capable de ». Le jeu tire à parts égales les paires où un mot change et celles qui gardent le même sujet sous un autre angle.
 
 ```js
-// « Qui de nous pourrait … ? » (D : « a déjà », H : « déteste le plus »)
-P('soft', 'rater son avion', 'oublier son passeport');
+// Un mot change : P (« pourrait »), C (« serait capable de »)
+P('adulte', 'attraper des morpions', 'attraper une mycose');
 
-// Phrase libre
-V('trash', 'Qui de nous est le plus {a} ?', ['crade', 'flemmard']);
+// Même sujet, autre angle : AP (« pourrait »), AC (« serait capable de »)
+AP('adulte', 'refiler une mycose', 'avoir une mycose là, tout de suite');
 
 // Deux détails croisés : les questions tirées ne diffèrent que par un seul
 F('soft', 'Qui de nous pourrait sauter {a} {b} ?',

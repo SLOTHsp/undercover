@@ -1,13 +1,18 @@
 // Catalogue des questions.
 //
 // Chaque entrée est une « famille » dont le jeu tire deux questions proches.
+// Toutes commencent par « Qui de nous pourrait » ou « Qui de nous serait capable de ».
 //
-//   P(niveau, fin1, fin2)  → « Qui de nous pourrait … ? »
-//   D(niveau, fin1, fin2)  → « Qui de nous a déjà … ? »
-//   H(niveau, fin1, fin2)  → « Qui de nous déteste le plus … ? »
-//   V(niveau, phrase, [choix1, choix2])  → phrase libre avec {a}
-//   F(niveau, phrase, [a1, a2], [b1, b2])  → deux détails croisés : les deux
-//       questions tirées ne diffèrent que par UN détail.
+// Deux sortes de paires, tirées à parts égales :
+//   un mot change          « attraper des morpions » / « attraper une mycose »
+//     P(niveau, fin1, fin2)    → « Qui de nous pourrait … ? »
+//     C(niveau, fin1, fin2)    → « Qui de nous serait capable de … ? »
+//     F(niveau, phrase, [a1, a2], [b1, b2])  → deux détails croisés : les deux
+//         questions tirées ne diffèrent que par UN détail.
+//   même sujet, autre angle    « refiler une mycose » / « avoir une mycose là, tout de suite »
+//     AP(niveau, fin1, fin2)   → « Qui de nous pourrait … ? »
+//     AC(niveau, fin1, fin2)   → « Qui de nous serait capable de … ? »
+// Une famille peut avoir plus de deux fins.
 //
 // niveau : 'soft', 'trash' ou 'adulte' (+18).
 // {joueur} est remplacé par le prénom d’un participant tiré au sort
@@ -17,117 +22,68 @@
 // Ajoutez les vôtres à la fin de la liste.
 
 const FAMILY_LIST = [];
-const F = (l, s, a, b) => FAMILY_LIST.push({ l, s, a, b });
-const V = (l, s, a) => FAMILY_LIST.push({ l, s, a });
-const P = (l, ...a) => V(l, 'Qui de nous pourrait {a} ?', a);
-const D = (l, ...a) => V(l, 'Qui de nous a déjà {a} ?', a);
-const H = (l, ...a) => V(l, 'Qui de nous déteste le plus {a} ?', a);
+const add = (k, l, s, a, b) => FAMILY_LIST.push({ k, l, s, a, b });
+// « de » s’élide devant une voyelle (les verbes en H muet sont à éviter).
+const de = (end) => (/^[aàâeéèêiîoôuû]/i.test(end) ? `d’${end}` : `de ${end}`);
+const could = (kind) => (l, ...a) => add(kind, l, 'Qui de nous pourrait {a} ?', a);
+const able = (kind) => (l, ...a) => add(kind, l, 'Qui de nous serait capable {a} ?', a.map(de));
 
-/* ─────────────────────────── Soft ─────────────────────────── */
+const P = could('mot');
+const C = able('mot');
+const F = (l, s, a, b) => add('mot', l, s, a, b);
+const AP = could('angle');
+const AC = able('angle');
+
+/* ──────────────────── Soft : un mot change ──────────────────── */
 
 P('soft', 'pleurer devant un dessin animé', 'pleurer devant une pub');
-P('soft', 'parler à son chien comme à un humain', 'parler à ses plantes');
+P('soft', 'parler à son chien comme à un humain', 'parler à ses plantes comme à des humains');
 P('soft', 'oublier son propre anniversaire', 'oublier l’anniversaire de {joueur}');
 P('soft', 's’endormir au cinéma', 's’endormir en boîte');
-P('soft', 'rire à un enterrement', 'pleurer à un mariage');
 P('soft', 'adopter une chèvre', 'adopter un serpent');
 P('soft', 'claquer son salaire en fringues', 'claquer son salaire en bouffe');
-P('soft', 'devenir millionnaire', 'finir à découvert à vie');
-P('soft', 'survivre à une apocalypse zombie', 'mourir en premier dans un film d’horreur');
-P('soft', 'participer à une télé-réalité', 'participer à un jeu télé');
-P('soft', 'devenir célèbre pour une bêtise', 'devenir célèbre pour son talent');
-P('soft', 'se perdre avec le GPS', 'se tromper de train');
-P('soft', 'rater son avion', 'oublier son passeport');
-P('soft', 'enfermer ses clés chez soi', 'perdre son téléphone');
+P('soft', 'rater son avion', 'rater son train');
+P('soft', 'perdre ses clés', 'perdre son téléphone');
 P('soft', 'mettre le feu à la cuisine', 'inonder la salle de bain');
-P('soft', 'foncer dans une porte vitrée', 'tomber dans les escaliers');
-P('soft', 'marcher dans une crotte', 'se prendre un poteau');
+P('soft', 'foncer dans une porte vitrée', 'foncer dans un poteau');
 P('soft', 'rester coincé dans un ascenseur', 'rester coincé dans des toilettes');
-P('soft', 'arriver en retard à son mariage', 'oublier les alliances à un mariage');
 P('soft', 'tout plaquer pour élever des moutons', 'tout plaquer pour ouvrir un bar');
-P('soft', 'partir vivre au bout du monde', 'ne jamais quitter Toulouse');
-P('soft', 'rejoindre une secte', 'créer sa propre secte');
-P('soft', 'croire à un complot', 'inventer un complot');
-P('soft', 'parler aux fantômes', 'croire aux extraterrestres');
-P('soft', 'devenir président', 'finir en prison');
-P('soft', 'courir un marathon sans entraînement', 's’abonner à la salle sans jamais y aller');
+P('soft', 'mentir sur son CV', 'mentir sur son salaire');
+P('soft', 'croire aux fantômes', 'croire aux extraterrestres');
 P('soft', 'se faire tatouer sur un coup de tête', 'se raser le crâne sur un coup de tête');
-P('soft', 'mentir sur son CV', 'mentir à son patron');
-P('soft', 's’endormir au travail', 'démissionner par SMS');
-P('soft', 'se tromper de groupe en envoyant un message', 'répondre à tous par erreur au boulot');
-P('soft', 'faire semblant de connaître un film', 'faire semblant d’aimer un cadeau');
-P('soft', 'annuler au dernier moment', 'ne jamais répondre aux messages');
-P('soft', 's’incruster à une soirée', 'partir sans dire au revoir');
 P('soft', 'manger un truc tombé par terre', 'manger un yaourt périmé');
-P('soft', 'piquer dans l’assiette des autres', 'cacher sa nourriture');
-P('soft', 'se battre pour la dernière part de pizza', 'se battre pour une place assise');
-P('soft', 'chanter à tue-tête dans le métro', 'danser seul dans la rue');
-P('soft', 'pleurer au karaoké', 'monopoliser le micro au karaoké');
-P('soft', 'se faire arnaquer sur internet', 'acheter un truc inutile à 3 h du matin');
-P('soft', 'devenir influenceur', 'insulter un influenceur');
-P('soft', 'googler son propre nom', 'liker ses propres photos');
-P('soft', 'supprimer une photo faute de likes', 'passer une heure à choisir un filtre');
-P('soft', 'porter le même jean toute la semaine', 'sortir en pyjama');
-P('soft', 'péter et accuser le chien', 'roter à table sans gêne');
+P('soft', 'se battre pour la dernière part de pizza', 'se battre pour la dernière frite');
+P('soft', 'chanter à tue-tête dans le métro', 'danser comme un fou dans le métro');
+P('soft', 'devenir influenceur voyage', 'devenir influenceur fitness');
+P('soft', 'porter le même jean toute la semaine', 'porter le même pull toute la semaine');
 P('soft', 'draguer pour éviter une amende', 'draguer pour entrer en boîte');
-P('soft', 'dire « chocolatine » à un Parisien', 'dire « pain au chocolat » à Toulouse');
 P('soft', 'se perdre place du Capitole', 'se perdre dans le métro de Toulouse');
-P('soft', 'rater le dernier métro', 'frauder dans le métro');
-P('soft', 'pleurer pour un match de rugby', 'faire semblant de suivre le rugby');
-V('soft', 'Qui de nous pourrait manger {a} tous les jours ?', ['du cassoulet', 'un kebab']);
-V('soft', 'Qui de nous pourrait avoir peur {a} ?', ['d’un pigeon', 'd’une araignée']);
-V('soft', 'Qui de nous pourrait faire tomber son téléphone {a} ?', ['dans les toilettes', 'dans la Garonne']);
-V('soft', 'Qui de nous est le plus {a} ?', ['radin', 'dépensier']);
-V('soft', 'Qui de nous est le plus {a} ?', ['mauvais perdant', 'mauvais gagnant']);
-V('soft', 'Qui de nous est le plus susceptible de {a} pour rien ?', ['bouder', 's’énerver']);
-V('soft', 'Qui de nous raconte le plus {a} ?', ['de mensonges', 'sa vie']);
-V('soft', 'Qui de nous a la pire {a} ?', ['playlist', 'façon de danser']);
-V('soft', 'Qui de nous cuisine le plus {a} ?', ['mal', 'gras']);
-V('soft', 'Qui de nous conduit le plus {a} ?', ['mal', 'vite']);
-D('soft', 'fait semblant d’être au téléphone', 'changé de trottoir pour éviter quelqu’un');
-D('soft', 'envoyé une capture à la mauvaise personne', 'envoyé un vocal à la mauvaise personne');
-D('soft', 'ri au pire moment', 'pleuré au travail');
-D('soft', 'menti sur son âge', 'menti sur sa taille');
-D('soft', 'triché à un examen', 'triché à un jeu de société');
-D('soft', 'volé un verre dans un bar', 'volé une serviette à l’hôtel');
-D('soft', 'oublié le prénom d’un date', 'confondu deux amis');
-D('soft', 'cassé un objet et accusé quelqu’un', 'offert un cadeau déjà reçu');
-H('soft', 'faire la vaisselle', 'faire le ménage');
-H('soft', 'les gens qui mâchent la bouche ouverte', 'les gens qui parlent super fort');
-H('soft', 'se lever tôt', 'se coucher tôt');
-H('soft', 'perdre', 'avoir tort');
-H('soft', 'partager sa bouffe', 'prêter ses affaires');
-V('soft', 'Qui de nous déteste secrètement {a} de {joueur} ?', ['la cuisine', 'les goûts musicaux']);
-
-P('soft', 'oublier un enregistrement vocal en cours', 'envoyer un vocal de dix minutes');
-P('soft', 'se faire bannir d’un buffet à volonté', 'ramener le buffet dans son sac');
-P('soft', 'faire un malaise devant une prise de sang', 'faire un malaise devant une araignée');
-P('soft', 'se faire passer pour une star', 'demander un selfie à la mauvaise star');
-P('soft', 'gagner au loto et ne rien dire', 'gagner au loto et tout perdre en un mois');
-P('soft', 'croire une info totalement bidon', 'partager une chaîne de messages');
-P('soft', 'parler tout seul dans la rue', 'répondre à quelqu’un qui ne lui parlait pas');
-P('soft', 'rire à sa propre blague', 'ne rien comprendre à la blague');
-P('soft', 'se tromper de voiture en montant', 'oublier où il est garé');
-P('soft', 'se faire mordre par un canard', 'se faire voler son sandwich par une mouette');
-P('soft', 'se casser une jambe en dansant', 'se casser une jambe en trottinette');
-P('soft', 'pleurer en perdant à Mario Kart', 'jeter la manette de rage');
-P('soft', 'passer 24 heures sans sortir du lit', 'passer 24 heures sans téléphone');
-P('soft', 'commander à manger trois fois par jour', 'manger des pâtes pendant un mois');
-P('soft', 'brûler des pâtes', 'servir un poulet encore cru');
-P('soft', 'se mettre à pleurer devant son banquier', 'se mettre à rire devant un contrôleur');
-P('soft', 'demander à parler au responsable', 'dire « c’est très bon » alors que c’est immonde');
-P('soft', 'faire un discours alors que personne n’a rien demandé', 'applaudir quand l’avion atterrit');
-D('soft', 'fait un signe à quelqu’un qui saluait un autre', 'répondu « toi aussi » à un « bon appétit »');
-D('soft', 'envoyé un « je t’aime » par erreur', 'raccroché au nez de son boss par erreur');
-D('soft', 'pleuré devant un film de Noël', 'quitté un cinéma en plein film');
-D('soft', 'fait semblant de dormir pour éviter quelque chose', 'inventé une panne de réveil');
-V('soft', 'Qui de nous est le plus accro à {a} ?', ['son téléphone', 'la malbouffe']);
-V('soft', 'Qui de nous met le plus de temps à {a} ?', ['se préparer', 'répondre à un message']);
-V('soft', 'Qui de nous perd le plus souvent {a} ?', ['ses clés', 'sa dignité']);
-V('soft', 'Qui de nous ferait le pire {a} ?', ['colocataire', 'compagnon de voyage']);
-V('soft', 'Qui de nous ferait le meilleur {a} ?', ['escroc', 'espion']);
-H('soft', 'attendre', 'être en retard');
-H('soft', 'les surprises', 'les photos de groupe');
+P('soft', 'pleurer pour un match de rugby', 'pleurer pour un match de foot');
+P('soft', 'manger un cassoulet au petit-déjeuner', 'manger un kebab au petit-déjeuner');
+P('soft', 'avoir peur d’un pigeon', 'avoir peur d’une araignée');
+P('soft', 'faire tomber son téléphone dans les toilettes', 'faire tomber son téléphone dans la Garonne');
+P('soft', 'faire semblant de connaître un film', 'faire semblant de connaître un groupe');
+P('soft', 'se faire mordre par un canard', 'se faire mordre par un chihuahua');
+P('soft', 'pleurer en perdant à Mario Kart', 'pleurer en perdant au Uno');
+P('soft', 'rater des pâtes', 'rater une salade');
+P('soft', 'pleurer devant son banquier', 'pleurer devant un contrôleur');
+P('soft', 'tomber en trottinette', 'tomber à vélo');
+P('soft', 'devenir célèbre pour une bêtise', 'devenir célèbre pour son talent');
+P('soft', 'gagner un concours de rots', 'gagner un concours de grimaces');
+P('soft', 'se tromper de voiture en montant', 'se tromper d’appartement en rentrant');
+P('soft', 'participer à une télé-réalité', 'participer à un jeu télé');
+P('soft', 'finir président', 'finir maire de Toulouse');
+P('soft', 'se faire arnaquer par un faux livreur', 'se faire arnaquer par un faux banquier');
+P('soft', 'arriver en retard à un mariage', 'arriver en retard à un enterrement');
+P('soft', 'collectionner les peluches', 'collectionner les tickets de caisse');
+C('soft', 'manger une pizza entière tout seul', 'manger un pot de glace entier tout seul');
+C('soft', 'dormir quinze heures d’affilée', 'jouer quinze heures d’affilée');
+C('soft', 'attendre trois heures pour un concert', 'attendre trois heures pour un burger');
+C('soft', 'traverser Toulouse en pyjama', 'traverser Toulouse en tongs');
+C('soft', 'se disputer avec un serveur', 'se disputer avec une borne de commande');
+C('soft', 'survivre une semaine sans téléphone', 'survivre une semaine sans douche chaude');
+C('soft', 'insulter son GPS', 'insulter son ordinateur');
+C('soft', 'imiter l’accent toulousain', 'imiter l’accent marseillais');
 
 F('soft', 'Qui de nous pourrait sauter {a} {b} ?',
   ['habillé', 'nu'], ['dans une piscine', 'dans la Garonne']);
@@ -135,109 +91,118 @@ F('soft', 'Qui de nous pourrait finir {a} avec {b} ?',
   ['au poste', 'aux urgences'], ['{joueur}', 'un inconnu']);
 F('soft', 'Qui de nous pourrait pleurer {a} à {b} ?',
   ['de joie', 'de rage'], ['un concert', 'un match']);
+F('soft', 'Qui de nous pourrait s’endormir {a} {b} ?',
+  ['sur la plage', 'dans le bus'], ['la bouche ouverte', 'en ronflant']);
+F('soft', 'Qui de nous serait capable de partir {a} avec {b} ?',
+  ['au bout du monde', 'au camping'], ['{joueur}', 'un inconnu']);
 
-/* ─────────────────────────── Trash ─────────────────────────── */
+/* ──────────────────── Soft : même sujet, autre angle ──────────────────── */
+
+AP('soft', 'oublier son passeport', 'perdre son passeport à l’étranger');
+AP('soft', 'faire semblant d’aimer un cadeau', 'revendre un cadeau en cachette');
+AP('soft', 'offrir un cadeau déjà reçu', 'oublier d’acheter un cadeau');
+AP('soft', 'envoyer un vocal de dix minutes', 'ne jamais écouter les vocaux');
+AP('soft', 'se tromper de groupe en envoyant un message', 'créer un groupe juste pour critiquer');
+AP('soft', 'croire à un complot', 'inventer un complot');
+AP('soft', 'rejoindre une secte', 'créer sa propre secte');
+AC('soft', 'liker ses propres photos', 'supprimer une photo faute de likes');
+AP('soft', 'se faire livrer un seul croissant', 'devenir ami avec son livreur');
+AP('soft', 'pleurer au karaoké', 's’entraîner en secret pour le karaoké');
+AP('soft', 's’incruster à une soirée', 'quitter une soirée sans dire au revoir');
+AP('soft', 'annuler une soirée au dernier moment', 'oublier d’inviter {joueur} à une soirée');
+AC('soft', 'tricher au Monopoly', 'quitter la table en plein Monopoly');
+AC('soft', 'inventer les règles d’un jeu', 'lire les règles d’un jeu pendant une heure');
+AP('soft', 'fouiller dans le frigo des autres', 'cacher sa nourriture dans le frigo');
+AC('soft', 'piquer dans l’assiette des autres', 'refuser de partager son assiette');
+AP('soft', 'se mettre au sport pendant trois jours', 'payer la salle de sport sans y aller');
+AC('soft', 'courir un marathon sans entraînement', 'mentir sur son temps au marathon');
+AP('soft', 'rater son permis cinq fois', 'perdre tous ses points de permis');
+AP('soft', 'faire un créneau en vingt minutes', 'abandonner un créneau et rentrer chez soi');
+AP('soft', 'faire semblant d’être au téléphone', 'ne jamais décrocher son téléphone');
+AC('soft', 'changer de trottoir pour éviter quelqu’un', 'faire attendre quelqu’un pour l’éviter');
+AC('soft', 'dire « chocolatine » exprès à Paris', 'finir par dire « pain au chocolat » à Paris');
+AP('soft', 'se moquer de l’accent toulousain', 'cacher son accent toulousain');
+AP('soft', 'râler chaque jour contre le métro', 'rater le dernier métro');
+AC('soft', 'se vanter de son cassoulet', 'faire passer un cassoulet en boîte pour maison');
+AP('soft', 'gagner au loto et ne rien dire', 'perdre son ticket de loto gagnant');
+AP('soft', 'mettre cinq réveils', 'ne pas entendre cinq réveils');
+AC('soft', 'raconter la fin d’un film', 'raconter un film pendant une heure');
+AP('soft', 'pleurer devant un film de Noël', 'connaître un film de Noël par cœur');
+AP('soft', 'faire un discours à son anniversaire', 'pleurer à son propre anniversaire');
+AP('soft', 'rire à un enterrement', 'organiser son propre enterrement');
+AP('soft', 'survivre à une apocalypse zombie', 'devenir chef pendant une apocalypse zombie');
+AP('soft', 'mourir en premier dans un film d’horreur', 'hurler pendant tout un film d’horreur');
+AC('soft', 'faire tomber un gâteau d’anniversaire', 'manger un gâteau avant les bougies');
+AP('soft', 'suivre son GPS jusque dans un champ', 'se perdre en refusant de mettre le GPS');
+AP('soft', 'applaudir quand l’avion atterrit', 'paniquer au moindre trou d’air en avion');
+AP('soft', 's’endormir au travail', 'faire semblant de travailler toute la journée');
+AP('soft', 'démissionner sur un coup de tête', 'menacer de démissionner chaque semaine');
+AC('soft', 'oublier un prénom au bout de dix secondes', 'inventer un surnom pour cacher un oubli');
+AC('soft', 'commander un truc inutile à 3 h du matin', 'oublier ce qu’il a commandé à 3 h du matin');
+AP('soft', 'tomber en pleine rue', 'faire semblant de courir après une chute');
+AP('soft', 'saluer quelqu’un qu’il ne connaît pas', 'ignorer un ami sans le faire exprès');
+AC('soft', 'balancer un secret en deux minutes', 'inventer un secret pour faire l’intéressant');
+AC('soft', 'mentir sur son âge pour une réduction', 'mentir sur son âge par coquetterie');
+AP('soft', 'passer une journée sans parler', 'passer une journée à parler tout seul');
+AP('soft', 'se faire virer d’un buffet à volonté', 'remplir son sac au buffet à volonté');
+AP('soft', 's’endormir là, tout de suite', 'faire semblant de dormir pour éviter une corvée');
+AP('soft', 'avoir une chaussette trouée là, tout de suite', 'recoudre une chaussette trouée');
+AC('soft', 'vider le frigo de {joueur}', 'remplir le frigo de {joueur} de trucs bizarres');
+AP('soft', 'parler tout seul dans la rue', 'répondre à quelqu’un qui parlait à un autre');
+AC('soft', 'raconter une blague nulle', 'rire seul à sa propre blague');
+AP('soft', 'faire un selfie avec une star', 'demander un selfie à la mauvaise personne');
+AP('soft', 'adopter dix chats', 'faire parler son chat avec une petite voix');
+AC('soft', 'adopter un pigeon blessé', 'négocier avec un pigeon agressif');
+
+/* ──────────────────── Trash : un mot change ──────────────────── */
 
 P('trash', 'vomir dans un Uber', 'vomir dans le métro');
 P('trash', 'vomir sur {joueur}', 'vomir dans le lit de {joueur}');
-P('trash', 'faire pipi dans une piscine', 'faire pipi sous la douche');
 P('trash', 'faire pipi au lit après une cuite', 'faire pipi dans une plante après une cuite');
 P('trash', 'faire caca derrière un buisson', 'faire caca dans la mer');
-P('trash', 'boucher les toilettes chez {joueur}', 'boucher les toilettes à un date');
-P('trash', 'ne pas se laver les mains aux toilettes', 'laisser les toilettes dans un sale état');
-P('trash', 'porter le même slip trois jours', 'passer une semaine sans se doucher');
 P('trash', 'puer des pieds', 'puer de la gueule');
-P('trash', 'renifler ses chaussettes', 'manger ses crottes de nez');
-P('trash', 'péter au lit et rabattre la couette', 'péter pendant un date');
-P('trash', 'roter au visage de quelqu’un', 'péter sur quelqu’un');
-P('trash', 'manger dans une poubelle', 'lécher des toilettes pour 1 000 euros');
-P('trash', 'manger de la pâtée pour chat', 'boire l’eau d’un vase');
-P('trash', 'finir ivre mort à Saint-Pierre', 'finir ivre mort avant 22 h');
+P('trash', 'renifler ses chaussettes', 'renifler ses aisselles');
+P('trash', 'péter pendant un date', 'péter pendant un entretien d’embauche');
+P('trash', 'manger dans une poubelle', 'manger dans la gamelle d’un chien');
+P('trash', 'goûter de la pâtée pour chat', 'goûter des croquettes pour chien');
+P('trash', 'boire l’eau d’un vase', 'boire l’eau d’un aquarium');
+P('trash', 'finir ivre mort à Saint-Pierre', 'finir ivre mort aux Carmes');
 P('trash', 'dormir ivre sur un banc', 'dormir ivre dans une cage d’escalier');
-P('trash', 'finir à l’hôpital après un pari', 'finir au poste après un pari');
 P('trash', 'insulter un policier', 'insulter un videur');
 P('trash', 'se faire virer d’une boîte', 'se faire virer d’un mariage');
-P('trash', 'déclencher une bagarre', 'se cacher pendant une bagarre');
-P('trash', 'se battre avec un inconnu', 'se battre avec un pigeon');
+P('trash', 'se battre avec un inconnu', 'se battre avec un cygne');
 P('trash', 'mordre quelqu’un en soirée', 'gifler quelqu’un en soirée');
-P('trash', 'finir à poil en soirée', 'finir en slip place du Capitole');
-P('trash', 'uriner place du Capitole', 'uriner dans le métro toulousain');
-P('trash', 'ghoster après un an de relation', 'rompre par SMS');
-P('trash', 'tromper sa moitié', 'pardonner une tromperie');
-P('trash', 'fouiller le téléphone de sa moitié', 'changer le mot de passe Netflix de son ex');
-P('trash', 'retourner avec son ex', 'insulter son ex à 3 h du matin');
-P('trash', 'pleurer sur un trottoir pour son ex', 'brûler les affaires de son ex');
-P('trash', 'créer un faux compte pour stalker son ex', 'liker par erreur une vieille photo de son ex');
+P('trash', 'finir en slip en soirée', 'finir en slip place du Capitole');
+P('trash', 'créer un faux compte pour espionner son ex', 'créer un faux compte pour espionner son boss');
 P('trash', 'draguer la moitié d’un ami', 'draguer le patron d’un ami');
 P('trash', 'trahir {joueur} pour 10 000 euros', 'trahir {joueur} pour un plan cul');
-P('trash', 'balancer les secrets de {joueur}', 'inventer une rumeur sur {joueur}');
-P('trash', 'critiquer quelqu’un après l’avoir embrassé', 'critiquer un ami dès qu’il part');
-P('trash', 'piquer de l’argent à un ami', 'ne jamais rembourser un ami');
-P('trash', 'partir sans payer l’addition', 'disparaître au moment de payer sa tournée');
 P('trash', 'voler dans un magasin', 'voler un panneau dans la rue');
-P('trash', 'simuler une maladie pour sécher le boulot', 'inventer un décès pour sécher le boulot');
+P('trash', 'inventer une maladie pour sécher le boulot', 'inventer un décès pour sécher le boulot');
 P('trash', 'cracher dans le café de son patron', 'cracher dans le verre de son ex');
-P('trash', 'se faire virer le premier jour', 'insulter son patron en démissionnant');
-P('trash', 'arriver au boulot encore ivre', 'vomir au pot du boulot');
-P('trash', 's’incruster à un enterrement pour le buffet', 's’incruster à un mariage pour pécho');
-P('trash', 'gâcher un mariage avec un discours ivre', 'gâcher un anniversaire en pleurant');
-P('trash', 'parler de son ex pendant tout un date', 's’enfuir d’un date par les toilettes');
-P('trash', 'finir en prison en vacances', 'se faire expulser d’un pays');
-P('trash', 'se faire tatouer le prénom de son ex', 'se faire tatouer les fesses en étant ivre');
+P('trash', 's’incruster à un enterrement pour le buffet', 's’incruster à un mariage pour le buffet');
+P('trash', 'finir en prison en vacances', 'finir à l’hôpital en vacances');
+P('trash', 'se faire tatouer le prénom de son ex', 'se faire tatouer le prénom d’un plan cul');
 P('trash', 'vendre un rein pour un iPhone', 'vendre un ami pour un iPhone');
-V('trash', 'Qui de nous pourrait manger {joueur} en premier {a} ?', ['sur une île déserte', 'juste par curiosité']);
-V('trash', 'Qui de nous finira seul avec {a} ?', ['douze chats', 'une poupée gonflable']);
-V('trash', 'Qui de nous sent le plus {a} au réveil ?', ['le rat mort', 'la vieille bière']);
-V('trash', 'Qui de nous tient le plus mal {a} ?', ['l’alcool', 'sa langue']);
-V('trash', 'Qui de nous est le plus {a} quand il a bu ?', ['lourd', 'chaud']);
-V('trash', 'Qui de nous est le plus {a} ?', ['hypocrite', 'manipulateur']);
-V('trash', 'Qui de nous est le plus {a} ?', ['crade', 'flemmard']);
-V('trash', 'Qui de nous a les goûts les plus douteux en {a} ?', ['plans cul', 'fringues']);
-D('trash', 'vomi sur quelqu’un', 'vomi dans son sac');
-D('trash', 'fait pipi dans la rue', 'fait pipi dans son pantalon');
-D('trash', 'eu un accident de caca à l’âge adulte', 'bouché les toilettes d’un ami');
-D('trash', 'oublié une soirée entière', 'perdu une chaussure en soirée');
-D('trash', 'été recalé d’une boîte', 'été viré d’un bar');
-D('trash', 'fini en garde à vue', 'fui devant la police');
-D('trash', 'embrassé l’ex d’un ami', 'embrassé deux personnes dans la même soirée');
-D('trash', 'menti sur l’endroit où il passait la nuit', 'menti sur le nombre de ses ex');
-D('trash', 'lu les messages de quelqu’un en cachette', 'envoyé un message avec le téléphone d’un autre');
-D('trash', 'ramassé un mégot pour le fumer', 'fini le verre d’un inconnu');
-H('trash', 'la nouvelle moitié de son ex', 'l’ex de sa moitié');
-V('trash', 'Qui de nous déteste secrètement {a} de {joueur} ?', ['le rire', 'les stories']);
-
-P('trash', 'se moucher dans les draps d’un autre', 's’essuyer les mains sur les rideaux');
 P('trash', 'utiliser la brosse à dents d’un autre', 'utiliser le rasoir d’un autre');
-P('trash', 'percer le bouton de quelqu’un d’autre', 'sentir ses propres aisselles en public');
-P('trash', 'remettre un slip sale', 'sortir sans slip faute de lessive');
 P('trash', 'pisser dans une bouteille par flemme', 'pisser dans l’évier par flemme');
-P('trash', 'faire caca la porte ouverte', 'prendre une photo de son caca');
-P('trash', 'avoir la diarrhée à un premier date', 'péter en soulevant des poids à la salle');
-P('trash', 'vomir et reprendre un verre', 's’endormir la tête dans les toilettes');
-P('trash', 'manger un kebab ramassé par terre', 'lécher la table d’un bar');
-P('trash', 'boire un fond de verre inconnu', 'boire cul sec dans une chaussure');
+P('trash', 'manger un kebab ramassé par terre', 'mâcher un chewing-gum ramassé par terre');
+P('trash', 'finir le verre d’un inconnu', 'finir l’assiette d’un inconnu');
 P('trash', 'se réveiller dans une autre ville', 'se réveiller dans le jardin d’un inconnu');
-P('trash', 'envoyer 20 messages ivre à son crush', 'appeler son ex en pleurant');
-P('trash', 'se mettre torse nu après deux verres', 'pleurer après deux verres');
-P('trash', 'monter sur le bar pour danser', 'se faire porter dehors par un videur');
-P('trash', 'draguer un policier', 'draguer son dentiste la bouche ouverte');
-P('trash', 'quitter quelqu’un le jour de son anniversaire', 'rompre juste avant les vacances');
-P('trash', 'sortir avec deux personnes en même temps', 'se remettre dix fois avec le même ex');
-P('trash', 'se venger d’un ex sur les réseaux', 'rester ami avec un ex pour l’espionner');
-P('trash', 'mentir pendant un an sur son métier', 'mentir pendant un an sur son célibat');
-P('trash', 'abandonner un ami ivre', 'filmer un ami ivre au lieu de l’aider');
+P('trash', 'draguer un policier', 'draguer son dentiste');
 P('trash', 'ruiner une amitié pour un crush', 'ruiner une amitié pour de l’argent');
-P('trash', 'rire de quelqu’un qui tombe', 'filmer quelqu’un qui tombe');
-P('trash', 'dénoncer un ami pour éviter une amende', 'accuser un ami à sa place');
-V('trash', 'Qui de nous a l’haleine la plus {a} ?', ['mortelle au réveil', 'chargée en soirée']);
-V('trash', 'Qui de nous devient le plus {a} après trois verres ?', ['violent', 'collant']);
-V('trash', 'Qui de nous est le plus {a} en amour ?', ['toxique', 'jaloux']);
-V('trash', 'Qui de nous ment le plus à {a} ?', ['sa moitié', 'ses amis']);
-V('trash', 'Qui de nous a la chambre la plus {a} ?', ['crade', 'glauque']);
-D('trash', 'pleuré ivre dans les toilettes', 'vomi dans un taxi');
-D('trash', 'trompé quelqu’un', 'été le plan caché de quelqu’un');
-D('trash', 'supprimé des messages avant de prêter son téléphone', 'fait une capture pour la montrer à tout le monde');
-H('trash', 'ramasser le vomi des autres', 'nettoyer les toilettes des autres');
+P('trash', 'se moucher dans les draps d’un autre', 'se moucher dans les rideaux d’un autre');
+P('trash', 'porter le même slip trois jours', 'porter les mêmes chaussettes trois jours');
+P('trash', 'avoir la diarrhée à un premier date', 'avoir la diarrhée en pleine randonnée');
+P('trash', 'finir seul avec douze chats', 'finir seul avec une poupée gonflable');
+P('trash', 'manger {joueur} sur une île déserte', 'manger {joueur} juste par curiosité');
+C('trash', 'lécher des toilettes pour 1 000 euros', 'lécher une barre de métro pour 1 000 euros');
+C('trash', 'boire du vinaigre pour un pari', 'boire de l’huile de friture pour un pari');
+C('trash', 'frapper un distributeur', 'frapper une trottinette');
+C('trash', 'dormir dans sa voiture après une cuite', 'dormir dans une baignoire après une cuite');
+C('trash', 'faire un doigt d’honneur à un radar', 'faire un doigt d’honneur à un chauffeur de bus');
+C('trash', 'montrer ses fesses depuis une voiture', 'montrer ses fesses à un mariage');
+C('trash', 'quitter un date pour un kebab', 'quitter un date pour rejoindre son ex');
+C('trash', 'uriner place du Capitole', 'uriner dans le métro toulousain');
 
 F('trash', 'Qui de nous pourrait envoyer un {a} à son {b} ?',
   ['pavé bourré', 'vocal en pleurant'], ['ex', 'boss']);
@@ -248,107 +213,112 @@ F('trash', 'Qui de nous pourrait draguer {a} de {b} ?',
 F('trash', 'Qui de nous pourrait faire pipi {a} de {b} ?',
   ['dans la piscine', 'dans la douche'], ['{joueur}', 'son boss']);
 
-/* ─────────────────────────── +18 ─────────────────────────── */
+/* ──────────────────── Trash : même sujet, autre angle ──────────────────── */
+
+AP('trash', 'boucher les toilettes chez {joueur}', 's’enfuir après avoir bouché des toilettes');
+AC('trash', 'sortir des toilettes sans se laver les mains', 'faire semblant de se laver les mains');
+AP('trash', 'passer une semaine sans se doucher', 'mentir en disant s’être douché');
+AP('trash', 'faire caca la porte ouverte', 'prendre son caca en photo');
+AP('trash', 'péter sur quelqu’un', 'accuser quelqu’un d’autre d’avoir pété');
+AC('trash', 'lâcher un pet là, tout de suite', 'se retenir de péter depuis une heure');
+AP('trash', 'roter au visage de quelqu’un', 'roter l’alphabet en soirée');
+AC('trash', 'manger ses crottes de nez', 'coller une crotte de nez sous une table');
+AP('trash', 'vomir et reprendre un verre', 'cacher son vomi au lieu de nettoyer');
+AP('trash', 'déclencher une bagarre', 'disparaître au début d’une bagarre');
+AP('trash', 'tromper sa moitié', 'couvrir la tromperie d’un ami', 'pardonner une tromperie');
+AP('trash', 'fouiller le téléphone de sa moitié', 'tout effacer avant de prêter son téléphone');
+AC('trash', 'brûler les affaires de son ex', 'garder en secret un t-shirt de son ex');
+AP('trash', 'ghoster après un an de relation', 'revenir comme une fleur après avoir ghosté');
+AC('trash', 'rompre par SMS', 'envoyer un ami rompre à sa place');
+AP('trash', 'liker par erreur une vieille photo de son ex', 'espionner son ex avec le compte d’un ami');
+AC('trash', 'balancer un secret de {joueur}', 'inventer une rumeur sur {joueur}');
+AP('trash', 'critiquer un ami dès qu’il part', 'envoyer une critique à la personne critiquée');
+AP('trash', 'ne jamais rembourser un ami', 'réclamer 2 euros à un ami');
+AC('trash', 'partir sans payer l’addition', 'recompter l’addition au centime près');
+AP('trash', 'disparaître au moment de sa tournée', 'offrir une tournée avec l’argent des autres');
+AP('trash', 'arriver au boulot encore ivre', 'boire en cachette au boulot');
+AP('trash', 'se faire virer dès le premier jour', 'tout faire pour se faire virer');
+AC('trash', 'gâcher un mariage avec un discours ivre', 'pécho quelqu’un pendant les discours');
+AP('trash', 'parler de son ex pendant tout un date', 'pleurer en parlant de son ex à un date');
+AP('trash', 'envoyer vingt messages ivre à son crush', 'bloquer son crush par honte le lendemain');
+AP('trash', 'appeler son ex en pleurant', 'oublier avoir appelé son ex la veille');
+AP('trash', 'se mettre torse nu après deux verres', 'perdre son t-shirt en soirée');
+AP('trash', 'monter sur le bar pour danser', 'tomber du bar en dansant');
+AC('trash', 'se faire porter dehors par un videur', 'négocier une heure avec un videur');
+AC('trash', 'abandonner un ami ivre', 'filmer un ami ivre au lieu de l’aider');
+AP('trash', 'éclater de rire quand quelqu’un tombe', 'filmer quelqu’un qui tombe');
+AP('trash', 'dénoncer un ami pour éviter une amende', 'faire sauter une amende en pleurant');
+AP('trash', 'mentir un an sur son métier', 'se faire griller en mentant sur son métier');
+AP('trash', 'sortir avec deux personnes en même temps', 'confondre les prénoms de deux conquêtes');
+AP('trash', 'raconter sa rupture en story', 'annoncer une rupture avant de la faire');
+AC('trash', 'refiler sa gastro à tout le monde', 'venir en soirée avec une gastro');
+AP('trash', 'embrasser sans s’être brossé les dents', 'oublier de se brosser les dents trois jours');
+AP('trash', 'se couper les ongles à table', 'garder ses rognures d’ongles');
+AC('trash', 'percer le bouton de quelqu’un d’autre', 'montrer son pus à tout le monde');
+AP('trash', 'porter un slip sale là, tout de suite', 'sortir sans slip faute de lessive');
+AP('trash', 'pleurer ivre dans les toilettes', 's’endormir ivre dans les toilettes');
+AP('trash', 'perdre une chaussure en soirée', 'rentrer avec la chaussure d’un autre');
+AP('trash', 'oublier toute sa soirée', 'raconter une soirée dont il n’a aucun souvenir');
+AP('trash', 'finir en garde à vue', 'sympathiser avec les flics en garde à vue');
+AC('trash', 'fuir devant la police', 'se vanter d’avoir semé la police');
+AC('trash', 'lire les messages d’un autre en cachette', 'répondre avec le téléphone d’un autre');
+AP('trash', 'mettre la honte à {joueur} en public', 'faire semblant de ne pas connaître {joueur}');
+AC('trash', 'draguer juste pour un verre gratuit', 'accepter un verre puis disparaître');
+AP('trash', 'voler des verres dans un bar', 'casser des verres dans un bar');
+AP('trash', 'avoir la gueule de bois trois jours', 'jurer d’arrêter de boire chaque lendemain');
+AC('trash', 'manger un truc périmé depuis un mois', 'servir un truc périmé à ses amis');
+AP('trash', 'puer des pieds là, tout de suite', 'enlever ses chaussures chez les autres');
+AP('trash', 'faire pipi dans une piscine', 'sortir d’une piscine pour dénoncer un pipi');
+
+/* ──────────────────── +18 : un mot change ──────────────────── */
 
 P('adulte', 'coucher avec son ex', 'coucher avec l’ex de {joueur}');
-P('adulte', 'coucher pour avoir une promotion', 'coucher pour ne plus payer de loyer');
+P('adulte', 'coucher pour une promotion', 'coucher pour ne plus payer de loyer');
 P('adulte', 'coucher pour 100 000 euros', 'coucher pour une voiture de luxe');
-P('adulte', 'coucher le premier soir', 'coucher avant même le premier verre');
 P('adulte', 'coucher avec un inconnu en vacances', 'coucher avec son voisin');
 P('adulte', 'coucher avec un collègue', 'coucher avec son boss');
 P('adulte', 'coucher dans les toilettes d’un bar', 'coucher dans une cabine d’essayage');
 P('adulte', 'coucher dans un ascenseur', 'coucher dans un avion');
-P('adulte', 'faire l’amour dans une voiture', 'faire l’amour dans la nature');
+P('adulte', 'faire l’amour dans une voiture', 'faire l’amour dans une tente');
 P('adulte', 'faire l’amour sur la plage', 'faire l’amour au bord du canal du Midi');
-P('adulte', 'coucher chez {joueur} pendant une soirée', 'coucher dans le lit de {joueur}');
-P('adulte', 'se faire griller en pleine action', 'se faire griller en plein plaisir solitaire');
-P('adulte', 's’endormir pendant les préliminaires', 's’endormir en plein acte');
-P('adulte', 'éclater de rire en plein acte', 'pleurer juste après l’amour');
+P('adulte', 'faire l’amour chez {joueur} en soirée', 'faire l’amour dans le lit de {joueur}');
 P('adulte', 'dire le mauvais prénom au lit', 'dire son propre prénom au lit');
-P('adulte', 'simuler un orgasme', 'simuler un mal de tête pour éviter le sexe');
-P('adulte', 'garder ses chaussettes au lit', 'laisser la télé allumée en plein acte');
-P('adulte', 'décrocher son téléphone en pleine action', 'regarder son téléphone en plein acte');
-P('adulte', 'proposer un plan à trois', 'accepter un plan à quatre');
-P('adulte', 'participer à une orgie', 'tenir la chandelle dans une orgie');
-P('adulte', 'aller dans un club libertin', 'aller sur une plage naturiste');
-P('adulte', 'tourner une sextape', 'perdre sa sextape');
-P('adulte', 'envoyer un nude par erreur', 'envoyer un nude sans montrer son visage');
-P('adulte', 'ouvrir un OnlyFans', 's’abonner à un OnlyFans');
-P('adulte', 'vendre ses photos de pieds', 'vendre ses sous-vêtements portés');
-P('adulte', 'devenir acteur porno', 'devenir strip-teaseur');
-P('adulte', 'faire un strip-tease en soirée', 'montrer ses fesses en soirée');
-P('adulte', 'avoir un tiroir plein de sextoys', 'donner un prénom à son sextoy');
-P('adulte', 'oublier un sextoy chez {joueur}', 'emprunter un sextoy à {joueur}');
-P('adulte', 'se faire fouiller à l’aéroport pour un sextoy', 'avoir un sextoy qui vibre dans sa valise');
-P('adulte', 'sortir sans sous-vêtements', 'perdre ses sous-vêtements en soirée');
-P('adulte', 'réclamer une fessée', 'réclamer qu’on lui tire les cheveux');
-P('adulte', 'sortir les menottes le premier soir', 'sortir un déguisement le premier soir');
-P('adulte', 'avoir un fétichisme des pieds', 'avoir un fétichisme très bizarre');
-P('adulte', 'sucer des orteils', 'lécher une aisselle');
-P('adulte', 'avoir trois plans cul en même temps', 'confondre ses plans cul');
-P('adulte', 'rappeler un très mauvais coup', 'ne jamais rappeler un très bon coup');
-P('adulte', 'noter ses ex au lit', 'raconter ses nuits à tout le monde');
-P('adulte', 'fuir au réveil après un coup d’un soir', 'tomber amoureux après un coup d’un soir');
-P('adulte', 'se réveiller à côté d’un inconnu', 'se réveiller à côté de {joueur}');
+P('adulte', 'garder ses chaussettes au lit', 'garder sa casquette au lit');
+P('adulte', 'proposer un plan à trois', 'proposer un plan à quatre');
 P('adulte', 'attraper des morpions', 'attraper une mycose');
-P('adulte', 'se blesser en faisant l’amour', 'casser un lit en faisant l’amour');
-P('adulte', 'regarder du porno au travail', 'regarder du porno dans le train');
-P('adulte', 'sortir avec quelqu’un de deux fois son âge', 'se marier pour l’argent');
-P('adulte', 'tenir un an sans sexe', 'ne pas tenir une semaine sans sexe');
-P('adulte', 'fantasmer sur {joueur}', 'rêver de {joueur} sans vêtements');
-P('adulte', 'embrasser {joueur} après deux verres', 'finir au lit avec {joueur}');
-V('adulte', 'Qui de nous est le plus nul {a} ?', ['au lit', 'pour draguer']);
-V('adulte', 'Qui de nous est le plus bruyant {a} ?', ['au lit', 'aux toilettes']);
-V('adulte', 'Qui de nous tient le moins longtemps {a} ?', ['au lit', 'en soirée']);
-V('adulte', 'Qui de nous a le plus gros appétit {a} ?', ['sexuel', 'après l’amour']);
-V('adulte', 'Qui de nous pourrait coucher avec {a} ?', ['deux personnes le même jour', 'deux amis du même groupe']);
-V('adulte', 'Qui de nous a le plus de chances d’avoir {a} ?', ['des menottes sous son lit', 'un fouet dans son placard']);
-V('adulte', 'Qui de nous cache le pire {a} ?', ['historique internet', 'dossier de photos']);
-D('adulte', 'envoyé un nude', 'demandé un nude');
-D('adulte', 'couché avec quelqu’un sans savoir son prénom', 'oublié avec qui il avait couché');
-D('adulte', 'fait l’amour dans un lieu public', 'fait l’amour au travail');
-D('adulte', 'couché le premier soir', 'couché avec un ex par ennui');
-D('adulte', 'pensé à quelqu’un d’autre en plein acte', 'regretté en plein acte');
-D('adulte', 'simulé au lit', 'menti sur ses performances');
-D('adulte', 'été surpris tout nu', 'surpris un ami en pleine action');
-D('adulte', 'testé un jeu de rôle au lit', 'testé la chantilly au lit');
-D('adulte', 'eu une panne au lit', 'ri d’une panne au lit');
-D('adulte', 'fait un suçon mal placé', 'caché un suçon avec une écharpe');
-H('adulte', 'les préliminaires', 'les câlins après l’amour');
-H('adulte', 'faire l’amour le matin', 'faire l’amour après un gros repas');
-
-P('adulte', 'coucher avec deux amis sans qu’ils le sachent', 'coucher avec le crush d’un ami');
-P('adulte', 'faire l’amour dans une salle de cinéma', 'faire l’amour dans une piscine publique');
-P('adulte', 'coucher dans le lit d’un inconnu en soirée', 'coucher dans la salle de bain en soirée');
+P('adulte', 'devenir acteur porno', 'devenir strip-teaseur');
+P('adulte', 'faire un strip-tease en soirée', 'faire un lap dance en soirée');
+P('adulte', 'avoir un fétichisme des pieds', 'avoir un fétichisme des aisselles');
+P('adulte', 'sucer des orteils', 'lécher une aisselle');
+P('adulte', 'sortir les menottes le premier soir', 'sortir un déguisement le premier soir');
+P('adulte', 'réclamer une fessée', 'réclamer qu’on lui tire les cheveux');
 P('adulte', 'faire l’amour sur le bureau du patron', 'faire l’amour dans la salle de pause');
-P('adulte', 'se faire entendre par les voisins', 'applaudir les voisins pendant leurs ébats');
-P('adulte', 'envoyer un message coquin à son boss', 'envoyer un message coquin au livreur');
-P('adulte', 'draguer le livreur en peignoir', 'ouvrir au livreur en sous-vêtements');
+P('adulte', 'faire l’amour dans une salle de cinéma', 'faire l’amour dans une piscine publique');
 P('adulte', 'installer un miroir au plafond', 'installer une barre de pole dance chez soi');
-P('adulte', 'acheter un sextoy énorme', 'avoir un sextoy pour chaque jour');
-P('adulte', 'utiliser du piment en pensant être sexy', 'utiliser de la chantilly périmée au lit');
-P('adulte', 'rester coincé avec des menottes', 'perdre la clé des menottes');
-P('adulte', 'faire du bruit exprès au lit', 'commenter ses performances en direct');
-P('adulte', 'remercier après l’amour', 'demander une note après l’amour');
-P('adulte', 'mettre une playlist pour faire l’amour', 'regarder une série pendant l’amour');
-P('adulte', 'coucher pour oublier son ex', 'coucher avec son ex « une dernière fois »');
-P('adulte', 'avoir un « plan cul » depuis des années', 'tomber amoureux de son plan cul');
-P('adulte', 'embrasser trois personnes en une soirée', 'repartir avec deux personnes d’une soirée');
-P('adulte', 'tenter le massage « avec finitions »', 'tenter le speed dating libertin');
+P('adulte', 'se déguiser en infirmier au lit', 'se déguiser en pompier au lit');
+P('adulte', 'sortir la chantilly au lit', 'sortir la pâte à tartiner au lit');
+P('adulte', 'vendre des photos de ses pieds', 'vendre ses sous-vêtements portés');
 P('adulte', 'poser nu pour un cours de dessin', 'poser nu pour un calendrier');
-P('adulte', 'se baigner nu devant tout le monde', 'faire du camping naturiste');
-P('adulte', 'liker du porno avec son compte public', 'laisser un onglet porno ouvert au boulot');
-P('adulte', 'connaître toutes les positions', 'ne connaître qu’une seule position');
-D('adulte', 'couché avec deux personnes en 24 heures', 'embrassé deux personnes en même temps');
-D('adulte', 'envoyé une photo coquine à la mauvaise personne', 'reçu une photo coquine par erreur');
-D('adulte', 'fait l’amour en risquant d’être vu', 'été entendu en faisant l’amour');
-D('adulte', 'inventé un nombre de partenaires', 'oublié le nombre de ses partenaires');
-D('adulte', 'couché avec quelqu’un du boulot', 'couché avec quelqu’un d’une soirée entre amis');
-V('adulte', 'Qui de nous est le plus {a} au lit ?', ['égoïste', 'bizarre']);
-V('adulte', 'Qui de nous est le plus {a} au lit ?', ['timide', 'dominateur']);
-V('adulte', 'Qui de nous parle le plus {a} ?', ['de sexe', 'pendant le sexe']);
-V('adulte', 'Qui de nous a eu le plus de {a} ?', ['plans cul', 'râteaux']);
-H('adulte', 'dormir après l’amour avec quelqu’un', 'discuter après l’amour');
+P('adulte', 'aller dans un club libertin', 'aller sur une plage naturiste');
+P('adulte', 'coucher avec deux amis à leur insu', 'coucher avec le crush d’un ami');
+P('adulte', 'fantasmer sur son boss', 'fantasmer sur son médecin');
+P('adulte', 'embrasser {joueur} après deux verres', 'finir au lit avec {joueur}');
+P('adulte', 'éclater de rire en plein acte', 'éternuer en plein acte');
+P('adulte', 'péter en plein acte', 'roter en plein acte');
+P('adulte', 'penser à une célébrité en plein acte', 'penser à son ex en plein acte');
+P('adulte', 'faire l’amour sous la douche', 'faire l’amour dans un jacuzzi');
+P('adulte', 'coucher avec son coach sportif', 'coucher avec son kiné');
+P('adulte', 'mordre au lit', 'griffer au lit');
+P('adulte', 'envoyer un nude à son ex', 'envoyer un nude à un inconnu');
+P('adulte', 'faire l’amour devant un match de rugby', 'faire l’amour devant un film d’horreur');
+P('adulte', 'avoir un plan cul à Rangueil', 'avoir un plan cul à Saint-Cyprien');
+C('adulte', 'faire l’amour dans un train de nuit', 'faire l’amour dans un camping-car');
+C('adulte', 'faire l’amour sur la machine à laver', 'faire l’amour sur la table de la cuisine');
+C('adulte', 'coucher sur le canapé d’un ami', 'coucher dans la baignoire d’un ami');
+C('adulte', 'mettre du rap pour faire l’amour', 'mettre du Céline Dion pour faire l’amour');
+C('adulte', 'coucher avec deux personnes le même jour', 'coucher avec deux amis du même groupe');
+C('adulte', 'ouvrir au livreur en peignoir', 'ouvrir au livreur en sous-vêtements');
+C('adulte', 'tenter le speed dating libertin', 'tenter le camping naturiste');
 
 F('adulte', 'Qui de nous pourrait coucher avec {a} {b} ?',
   ['son ex', 'un inconnu'], ['par ennui', 'pour se venger']);
@@ -358,5 +328,64 @@ F('adulte', 'Qui de nous pourrait s’endormir {a} avec {b} ?',
   ['avant l’acte', 'pendant l’acte'], ['son crush', 'un coup d’un soir']);
 F('adulte', 'Qui de nous pourrait avoir un plan cul avec {a} de {b} ?',
   ['le boss', 'l’ex'], ['{joueur}', 'son meilleur ami']);
+F('adulte', 'Qui de nous serait capable d’envoyer un {a} à {b} ?',
+  ['nude', 'message coquin'], ['son boss', '{joueur}']);
+
+/* ──────────────────── +18 : même sujet, autre angle ──────────────────── */
+
+AP('adulte', 'refiler une mycose', 'avoir une mycose là, tout de suite', 'cacher une mycose à son plan cul');
+AP('adulte', 'avoir un sextoy sur soi là, tout de suite', 'donner un prénom à son sextoy');
+AP('adulte', 'envoyer un nude par erreur', 'avoir un nude prêt à partir là, tout de suite');
+AP('adulte', 'coucher le premier soir', 'jurer ne jamais coucher le premier soir');
+AP('adulte', 'se faire griller en pleine action', 'continuer après s’être fait griller en action');
+AP('adulte', 's’endormir pendant les préliminaires', 'bâcler les préliminaires');
+AP('adulte', 'simuler un orgasme', 'ne pas voir qu’on lui simule un orgasme');
+AP('adulte', 'simuler un mal de tête pour éviter le sexe', 'réclamer du sexe contre un mal de tête');
+AC('adulte', 'décrocher un appel en plein acte', 'appeler un ami juste après l’acte');
+AP('adulte', 'tourner une sextape', 'perdre sa sextape');
+AP('adulte', 'ouvrir un OnlyFans', 's’abonner à un OnlyFans');
+AP('adulte', 'sortir sans sous-vêtements', 'perdre ses sous-vêtements en soirée');
+AP('adulte', 'avoir trois plans cul en même temps', 'confondre les prénoms de ses plans cul');
+AP('adulte', 'tomber amoureux de son plan cul', 'garder le même plan cul pendant dix ans');
+AP('adulte', 'rappeler un très mauvais coup', 'se vanter d’être un très bon coup');
+AC('adulte', 'fuir au réveil après un coup d’un soir', 's’installer chez son coup d’un soir');
+AP('adulte', 'tenir un an sans sexe', 'se plaindre après trois jours sans sexe');
+AP('adulte', 'regarder du porno au travail', 'laisser un onglet porno ouvert au boulot');
+AP('adulte', 'liker du porno avec son compte public', 'avoir un compte secret pour suivre du porno');
+AC('adulte', 'casser un lit en faisant l’amour', 'raconter fièrement comment son lit a cassé');
+AP('adulte', 'rester coincé avec des menottes', 'avoir des menottes sous son lit');
+AC('adulte', 'réveiller les voisins en faisant l’amour', 'applaudir les ébats de ses voisins');
+AC('adulte', 'dire merci après l’amour', 'demander une note après l’amour');
+AP('adulte', 'pleurer juste après l’amour', 'commander à manger juste après l’amour');
+AC('adulte', 'recoucher « une dernière fois » avec son ex', 'regretter d’avoir recouché avec son ex');
+AP('adulte', 'embrasser trois personnes en une soirée', 'repartir avec deux personnes d’une soirée');
+AP('adulte', 'connaître toutes les positions', 'se bloquer le dos en tentant une position');
+AC('adulte', 'se baigner nu devant tout le monde', 'pousser tout le monde à se baigner nu');
+AP('adulte', 'montrer ses fesses en soirée', 'photocopier ses fesses au bureau');
+AC('adulte', 'refaire un nude pendant une heure', 'envoyer le même nude à plusieurs personnes');
+AP('adulte', 'acheter un sextoy énorme', 'demander le remboursement d’un sextoy');
+AP('adulte', 'avoir un sextoy qui vibre dans sa valise', 'oublier un sextoy à l’hôtel');
+AP('adulte', 'oublier un sextoy chez {joueur}', 'emprunter un sextoy à {joueur}');
+AC('adulte', 'raconter ses nuits à tout le monde', 'inventer des nuits torrides');
+AC('adulte', 'oublier le prénom d’un coup d’un soir', 'ajouter un coup d’un soir sur LinkedIn');
+AP('adulte', 'coucher avec quelqu’un à un mariage', 'draguer le jour de son propre mariage');
+AC('adulte', 'faire un suçon bien visible', 'exhiber fièrement un suçon');
+AP('adulte', 'avoir une panne au lit', 'rire d’une panne au lit');
+AP('adulte', 'oublier le nombre de ses partenaires', 'gonfler le nombre de ses partenaires');
+AP('adulte', 'se faire dépister après chaque soirée', 'ne jamais s’être fait dépister');
+AP('adulte', 'se raser intégralement', 'se blesser en rasant ses parties intimes');
+AP('adulte', 'acheter des préservatifs XL pour frimer', 'rougir en achetant des préservatifs');
+AC('adulte', 'envoyer un sexto en pleine réunion', 'envoyer un sexto à la mauvaise personne');
+AP('adulte', 'faire un rêve coquin sur {joueur}', 'avouer un rêve coquin à {joueur}');
+AP('adulte', 'participer à une orgie', 'organiser une orgie où personne ne vient');
+AC('adulte', 'accepter direct un plan à trois', 'se sentir de trop dans un plan à trois');
+AP('adulte', 'avoir un préservatif périmé sur soi', 'chercher un préservatif pendant dix minutes');
+AP('adulte', 'liker tout le monde sur Tinder', 'garder Tinder en étant en couple');
+AC('adulte', 'faire l’amour en silence chez des amis', 'se faire griller au lit chez des amis');
+AP('adulte', 'avoir un historique internet inavouable', 'effacer son historique en panique');
+AC('adulte', 'tenter un jeu de rôle au lit', 'avoir un fou rire en plein jeu de rôle au lit');
+AP('adulte', 'dormir nu chez des amis', 'traverser nu le salon de ses amis');
+AP('adulte', 'avoir envie de sexe là, tout de suite', 'avoir fait l’amour pas plus tard que ce matin');
+AP('adulte', 'porter un string là, tout de suite', 'perdre son string en soirée');
 
 export const FAMILIES = FAMILY_LIST.map((family, index) => ({ id: `q${index + 1}`, ...family }));

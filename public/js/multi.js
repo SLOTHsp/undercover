@@ -347,9 +347,9 @@ export function createMulti({ render, goHome }) {
       return C.withEffect(wrap(
         h('h1', {}, 'Justifiez-vous'),
         chrono(game.debateEndsAt, game.debateSeconds),
-        h('p', { class: 'lead' }, `Chacun explique son propre choix, dans cet ordre. ${C.starterName(game.players, game.questionNumber)} commence.`),
-        C.pointingList(game.players, game.designations, game.questionNumber),
-        h('p', { class: 'muted' }, 'Ensuite, trouvez qui n’avait pas la même question.'),
+        h('p', { class: 'lead' }, 'Débat ouvert : chacun explique son propre choix.'),
+        C.pointingList(game.players, game.designations),
+        h('p', { class: 'muted' }, 'Trouvez qui n’avait pas la même question.'),
         card(),
         you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : waitHost()), 'point');
     }

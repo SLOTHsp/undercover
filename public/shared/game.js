@@ -101,7 +101,10 @@ export function drawQuestion(game, rng = Math.random) {
     game.usedFamilies = game.usedFamilies.filter((id) => !ids.has(id));
     fresh = allowed;
   }
-  const family = pick(rng, fresh);
+  // Autant de paires « un mot change » que de paires « même sujet, autre angle ».
+  const kind = rng() < 0.5 ? 'mot' : 'angle';
+  const ofKind = fresh.filter((f) => f.k === kind);
+  const family = pick(rng, ofKind.length ? ofKind : fresh);
   game.usedFamilies.push(family.id);
   let [first, second] = pick(rng, pairsOf(family));
   if (rng() < 0.5) [first, second] = [second, first];

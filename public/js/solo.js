@@ -230,10 +230,8 @@ export function createSolo({ render, goHome }) {
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, 'Justifiez-vous'),
         chrono(data.debateEndsAt, game.settings.debateSeconds),
-        h('p', { class: 'lead' }, 'Chacun son tour, expliquez pourquoi vous avez désigné cette personne.'),
-        h('p', {}, 'Premier à parler'),
-        h('p', { class: 'huge bounce' }, C.starterName(game.players, game.questionNumber)),
-        h('p', { class: 'muted' }, 'Ensuite, trouvez qui n’avait pas la même question.'),
+        h('p', { class: 'lead' }, 'Débat ouvert : chacun explique pourquoi il a désigné cette personne.'),
+        h('p', { class: 'muted' }, 'Trouvez qui n’avait pas la même question.'),
         C.button('Passer au vote', () => run(() => G.startVote(game))),
         peekButton(),
         abandon());

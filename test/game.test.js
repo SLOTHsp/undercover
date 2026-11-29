@@ -24,7 +24,8 @@ test('catalogue : questions bien formées, uniques, courtes et sans famille', ()
     for (const name of ['Alice', 'Hugo', 'Marc', 'Yann']) {
       for (const [i, j] of variants(family)) {
         const q = G.fillPlayer(G.renderQuestion(family, i, j), name);
-        assert.match(q, /^Qui de nous .+ \?$/, q);
+        assert.match(q, /^Qui de nous (pourrait|serait capable d[e’]) ?.+ \?$/, q);
+        assert.doesNotMatch(q, /\bde [aàâeéèêiîoôuû]/i, q);
         assert.doesNotMatch(q, /[{}]| {2}|\bde de\b|\bde d’|\bde (Alice|Hugo)\b|d’(Marc|Yann)|\bde un\b/, q);
         assert.doesNotMatch(q, familyWords, q);
         assert.ok(q.length <= 95, `trop longue (${q.length}) : ${q}`);
@@ -35,6 +36,20 @@ test('catalogue : questions bien formées, uniques, courtes et sans famille', ()
   assert.equal(new Set(all).size, all.length, all.filter((q, i) => all.indexOf(q) !== i).join('\n'));
   const short = all.filter((q) => q.length <= 70).length;
   assert.ok(short / all.length >= 0.8, `seulement ${short} courtes sur ${all.length}`);
+});
+
+test('catalogue : les deux sortes de paires à parts égales', () => {
+  for (const level of G.LEVELS) {
+    const families = FAMILIES.filter((f) => f.l === level.id);
+    const angle = families.filter((f) => f.k === 'angle').length / families.length;
+    assert.ok(angle >= 0.45 && angle <= 0.55, `${level.id} : ${angle}`);
+  }
+  let angle = 0;
+  for (let n = 0; n < 2000; n++) {
+    const id = make(4).question.familyId;
+    if (FAMILIES.find((f) => f.id === id).k === 'angle') angle++;
+  }
+  assert.ok(angle > 880 && angle < 1120, `${angle} sur 2000`);
 });
 
 test('prénoms : élision et caractères spéciaux', () => {

@@ -189,19 +189,10 @@ export function ballotList(players, ballots) {
         h('span', { class: 'count', 'aria-label': `${voters.length} voix` }, voters.length))));
 }
 
-// Les joueurs encore en jeu, dans l'ordre de parole.
-export function speakingOrder(players, turn) {
-  const alive = players.filter((p) => p.alive);
-  const first = (turn * 7 + alive.length * 3) % alive.length;
-  return [...alive.slice(first), ...alive.slice(0, first)];
-}
-
-export const starterName = (players, turn) => speakingOrder(players, turn)[0]?.name;
-
 // Après les doigts : chaque joueur a son propre choix à justifier.
-export function pointingList(players, designations, turn) {
-  return h('ol', { class: 'pointing' },
-    speakingOrder(players, turn).map((p) => {
+export function pointingList(players, designations) {
+  return h('ul', { class: 'pointing' },
+    players.filter((p) => p.alive).map((p) => {
       const target = designations?.[p.id];
       return h('li', {},
         h('strong', {}, p.name),
