@@ -2,6 +2,7 @@
 
 import { h } from './dom.js';
 import { formatDuration } from '../shared/game.js';
+import { vibrate } from './effects.js';
 
 const URGENT = 10;
 const secondsLeft = (endsAt) => Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
@@ -30,6 +31,6 @@ setInterval(() => {
     text.textContent = textFor(left);
     element.querySelector('progress').value = left;
     element.className = classFor(left);
-    if (left > 0 && left <= 5) navigator.vibrate?.(40);
+    if (left > 0 && left <= 5) vibrate(40);
   }
 }, 200);

@@ -8,6 +8,11 @@ const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 let layers = [];
 let timers = [];
 
+// Le navigateur refuse de vibrer tant que la page n'a pas été touchée.
+export function vibrate(ms) {
+  if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(ms);
+}
+
 export function clearEffects() {
   timers.forEach(clearTimeout);
   timers = [];
@@ -28,13 +33,13 @@ export function announce(words, duration = 700) {
   words.forEach((word, i) => {
     timers.push(setTimeout(() => {
       layer.replaceChildren(h('span', { class: word.length > 2 ? 'fx-word' : 'fx-number' }, word));
-      navigator.vibrate?.(i === words.length - 1 ? 120 : 30);
+      vibrate(i === words.length - 1 ? 120 : 30);
     }, i * duration));
   });
   timers.push(setTimeout(clearEffects, words.length * duration + 250));
 }
 
-export const countdown = () => announce(['3', '2', '1', 'Pointez !']);
+export const countdown = () => announce(['3', '2', '1', 'Pointez\u00a0!']);
 
 const COLORS = ['#cbab66', '#ede7da', '#e79aa6', '#7d2e40', '#7fb7b0'];
 
@@ -67,8 +72,8 @@ function rain(symbols) {
 }
 
 const EFFECTS = {
-  timeout: () => announce(['Temps écoulé !'], 1300),
-  point: () => !calm() && announce(['👉 Pointez !'], 800),
+  timeout: () => announce(['Temps écoulé\u00a0!'], 1300),
+  point: () => !calm() && announce(['👉 Pointez\u00a0!'], 800),
   'win-players': () => rain(),
   'win-undercover': () => rain(['🕵️', '😈', '🤫']),
 };
