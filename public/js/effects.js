@@ -67,6 +67,7 @@ function rain(symbols) {
 }
 
 const EFFECTS = {
+  timeout: () => announce(['Temps écoulé !'], 1300),
   point: () => !calm() && announce(['👉 Pointez !'], 800),
   'win-players': () => rain(),
   'win-undercover': () => rain(['🕵️', '😈', '🤫']),

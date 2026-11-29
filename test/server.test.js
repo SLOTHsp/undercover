@@ -129,29 +129,32 @@ test('reconnexion, place libérée, exclusion et nouveau venu', async (t) => {
   assert.equal(dan.removed, true);
 });
 
-test('chrono : le serveur clôt le vote et relance pour un revote', async (t) => {
+test('chrono : le serveur passe au vote à la fin des justifications', async (t) => {
   // 1 « seconde » de jeu = 20 ms, soit un chrono de 15 s réduit à 300 ms.
   const { table } = await setup(t, { secondMs: 20 });
   const { clients } = await table(['Ana', 'Bob', 'Cléo', 'Dan']);
   const [host, bob] = clients;
   const ids = clients.map((c) => c.state.you.id);
-  await host.act('settings', { settings: { voteSeconds: 15 } });
+  await host.act('settings', { settings: { debateSeconds: 15 } });
+  await host.act('start');
+  assert.equal(host.state.game.debateLeft, null);
+  for (const c of clients) await c.act('designate', { targetId: ids[0] });
+  assert.ok(bob.state.game.debateLeft > 0 && bob.state.game.debateLeft <= 300);
+  await wait(450);
+  assert.equal(bob.state.game.phase, 'vote');
+  assert.equal(bob.state.game.timedOut, true);
+  await wait(450); // le vote, lui, n'est pas chronométré
+  assert.equal(bob.state.game.phase, 'vote');
+
+  // Passage au vote avant la fin : l'ancien chrono ne se déclenche plus.
+  await host.act('lobby');
   await host.act('start');
   for (const c of clients) await c.act('designate', { targetId: ids[0] });
-  assert.equal(host.state.game.voteLeft, null);
   await host.act('startVote');
-  assert.ok(bob.state.game.voteLeft > 0 && bob.state.game.voteLeft <= 300);
-
-  // Égalité complète avant la fin : le revote a son propre chrono.
-  await clients[0].act('vote', { targetId: ids[1] });
-  await clients[1].act('vote', { targetId: ids[0] });
+  assert.equal(host.state.game.timedOut, false);
+  for (let i = 0; i < 4; i++) await clients[i].act('vote', { targetId: ids[(i + 1) % 4] });
   await wait(400);
-  assert.equal(host.state.game.phase, 'vote');
-  assert.equal(host.state.game.candidates.length, 2);
-  assert.ok(host.state.game.voteLeft > 0);
-  await wait(400);
-  assert.equal(host.state.game.phase, 'result');
-  assert.equal(host.state.game.lastResult.timeout, true);
+  assert.equal(host.state.game.timedOut, false);
 });
 
 test('l’hôte absent est remplacé', async (t) => {

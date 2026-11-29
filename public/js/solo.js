@@ -22,25 +22,36 @@ export function createSolo({ render, goHome }) {
   data.settings = G.cleanSettings(data.settings);
   let ui = {};
   const save = () => store.set(KEY, data);
+  let deadline = null;
+
+  // À la fin du temps de parole, on passe au vote, même depuis un autre écran.
+  const watchClock = () => {
+    clearTimeout(deadline);
+    if (data.game?.phase !== 'debate' || !data.debateEndsAt) return;
+    deadline = setTimeout(() => {
+      if (data.game?.phase === 'debate') run(() => G.expireDebate(data.game));
+    }, Math.max(0, data.debateEndsAt - Date.now()));
+  };
 
   // Toute action passe ici : erreurs affichées, partie sauvegardée.
   const run = (action) => {
     try {
       const before = data.game?.questionNumber;
-      const voteBefore = data.game?.phase === 'vote' ? data.game.voteRound : null;
+      const debateBefore = data.game?.phase === 'debate' ? data.game.debateRound : null;
       action();
       if (data.game) {
         data.usedFamilies = [...data.game.usedFamilies];
         // Nouvelle question : chacun doit la lire à son tour.
         if (data.game.questionNumber !== before) data.readers = G.alivePlayers(data.game).map((p) => p.id);
-        // Nouveau vote ou revote : le chrono repart.
-        const { phase, voteRound, settings } = data.game;
-        if (phase === 'vote' && voteRound !== voteBefore) {
-          data.voteEndsAt = settings.voteSeconds ? Date.now() + settings.voteSeconds * 1000 : null;
+        // Nouvelles justifications : le chrono repart.
+        const { phase, debateRound, settings } = data.game;
+        if (phase === 'debate' && debateRound !== debateBefore) {
+          data.debateEndsAt = settings.debateSeconds ? Date.now() + settings.debateSeconds * 1000 : null;
         }
       }
       ui = {};
       save();
+      watchClock();
     } catch (error) {
       if (!(error instanceof G.GameError)) throw error;
       ui.error = error.message;
@@ -218,6 +229,7 @@ export function createSolo({ render, goHome }) {
       return C.screen('debate',
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, 'Justifiez-vous'),
+        chrono(data.debateEndsAt, game.settings.debateSeconds),
         h('p', { class: 'lead' }, 'Chacun son tour, expliquez pourquoi vous avez désigné cette personne.'),
         h('p', {}, 'Premier à parler'),
         h('p', { class: 'huge bounce' }, C.starterName(game.players, game.questionNumber)),
@@ -235,10 +247,9 @@ export function createSolo({ render, goHome }) {
         selected: !ui.tie ? [id] : selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id],
       });
       const chosen = options.find((p) => p.id === selected[0]);
-      return C.screen(`vote-${revote}-${Boolean(ui.tie)}`,
+      return C.withEffect(C.screen(`vote-${revote}-${Boolean(ui.tie)}`,
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, ui.tie ? 'Qui est à égalité ?' : revote ? 'Revote' : 'Votez'),
-        chrono(data.voteEndsAt, game.settings.voteSeconds, { announceEnd: true }),
         h('p', { class: 'lead' },
           ui.tie ? 'Touchez toutes les personnes ex æquo.'
           : revote ? 'Revotez à voix haute entre les ex æquo, puis indiquez le résultat.'
@@ -251,9 +262,9 @@ export function createSolo({ render, goHome }) {
           : [C.button(chosen ? `Éliminer ${chosen.name}` : 'Choisissez une personne', () => run(() => G.eliminate(game, chosen.id)), { disabled: !chosen }),
              C.button(revote ? 'Encore une égalité' : 'Égalité', () => {
                if (revote) run(() => G.declareTie(game, game.candidates));
-               else update({ tie: true, selected: [] });
+               else update({ tie: true, selected: [], quiet: true });
              }, { kind: 'secondary' })],
-        abandon());
+        abandon()), game.timedOut && !ui.quiet ? 'timeout' : null);
     }
     if (game.phase === 'result') {
       return C.screen(`result-${game.questionNumber}-${G.alivePlayers(game).length}`,
@@ -279,6 +290,8 @@ export function createSolo({ render, goHome }) {
       C.button('Changer les joueurs ou les réglages', quitGame, { kind: 'secondary' })),
     C.winEffect(game.winner));
   }
+
+  watchClock(); // reprise après un rechargement de la page
 
   // Un nouveau départ remet le suivi du maître du jeu à zéro.
   return {

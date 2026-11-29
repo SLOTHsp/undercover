@@ -172,28 +172,23 @@ test('sur mesure : maître du jeu exclu, undercover conservé', () => {
   assert.equal(undercovers(g)[0].id, before);
 });
 
-test('chrono : réglage borné et fin du temps', () => {
-  assert.equal(G.cleanSettings({}).voteSeconds, 60);
-  assert.equal(G.cleanSettings({ voteSeconds: 0 }).voteSeconds, 0);
-  assert.equal(G.cleanSettings({ voteSeconds: 90 }).voteSeconds, 90);
-  for (const bad of [-15, 7, 315, '30', NaN]) assert.equal(G.cleanSettings({ voteSeconds: bad }).voteSeconds, 60);
+test('chrono : réglage borné et passage au vote à la fin du temps', () => {
+  assert.equal(G.cleanSettings({}).debateSeconds, 120);
+  assert.equal(G.cleanSettings({ debateSeconds: 0 }).debateSeconds, 0);
+  assert.equal(G.cleanSettings({ debateSeconds: 90 }).debateSeconds, 90);
+  for (const bad of [-15, 7, 315, '30', NaN]) assert.equal(G.cleanSettings({ debateSeconds: bad }).debateSeconds, 120);
   assert.equal(G.formatDuration(45), '45 s');
   assert.equal(G.formatDuration(75), '1 min 15');
   assert.equal(G.formatDuration(120), '2 min');
 
-  const empty = make(4);
-  toVote(empty);
-  G.expireVote(empty);
-  assert.equal(empty.phase, 'result');
-  assert.equal(empty.lastResult.timeout, true);
-  assert.equal(G.alivePlayers(empty).length, 4);
-
-  const partial = make(5);
-  toVote(partial);
-  const [target, voter] = civilians(partial);
-  G.castVote(partial, voter.id, target.id);
-  G.expireVote(partial);
-  assert.equal(partial.lastResult.eliminatedId, target.id);
+  const g = make(4);
+  assert.throws(() => G.expireDebate(g), G.GameError);
+  G.closeDesignation(g);
+  G.expireDebate(g);
+  assert.equal(g.phase, 'vote');
+  assert.equal(g.timedOut, true);
+  G.declareTie(g, ['p0', 'p1']);
+  assert.equal(g.timedOut, false);
 });
 
 test('départ d’un joueur en cours de partie', () => {

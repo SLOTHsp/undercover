@@ -66,7 +66,7 @@ export function createMulti({ render, goHome }) {
     });
     socket.on('state', (next) => {
       // Le serveur donne le temps restant : l'horloge du téléphone n'a pas besoin d'être juste.
-      if (next.game?.voteLeft != null) next.game.voteEndsAt = Date.now() + next.game.voteLeft;
+      if (next.game?.debateLeft != null) next.game.debateEndsAt = Date.now() + next.game.debateLeft;
       state = next;
       // Les choix en cours sont oubliés quand on change d'étape.
       const g = next.game;
@@ -346,6 +346,7 @@ export function createMulti({ render, goHome }) {
     if (game.phase === 'debate') {
       return C.withEffect(wrap(
         h('h1', {}, 'Justifiez-vous'),
+        chrono(game.debateEndsAt, game.debateSeconds),
         h('p', { class: 'lead' }, `Chacun explique son propre choix, dans cet ordre. ${C.starterName(game.players, game.questionNumber)} commence.`),
         C.pointingList(game.players, game.designations, game.questionNumber),
         h('p', { class: 'muted' }, 'Ensuite, trouvez qui n’avait pas la même question.'),
@@ -359,9 +360,8 @@ export function createMulti({ render, goHome }) {
       const picked = ui.target ?? game.myVote;
       const target = options.find((p) => p.id === picked);
       const sent = game.myVote && picked === game.myVote;
-      return wrap(
+      return C.withEffect(wrap(
         h('h1', {}, revote ? 'Égalité : on revote' : 'Votez'),
-        chrono(game.voteEndsAt, game.voteSeconds),
         revote
           ? [h('p', { class: 'lead' }, 'Départagez les ex æquo.'), C.ballotList(game.players, game.lastResult?.votes)]
           : h('p', { class: 'lead' }, 'Qui est l’undercover ? Les votes sont révélés en même temps.'),
@@ -376,7 +376,7 @@ export function createMulti({ render, goHome }) {
         card(),
         you.isHost && game.voted.length
           ? C.confirmButton(ui, 'count', 'Dépouiller sans attendre', 'Confirmer le dépouillement', () => act({ type: 'count' }), render, 'secondary')
-          : null);
+          : null), game.timedOut ? 'timeout' : null);
     }
 
     if (game.phase === 'result') {

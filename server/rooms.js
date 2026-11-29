@@ -246,9 +246,10 @@ export function viewFor(room, player) {
     designations: revealed ? game.designations : null,
     myDesignation: game.designations[player.id] ?? null,
     voted: Object.keys(game.votes),
-    voteSeconds: game.settings.voteSeconds,
-    voteLeft:
-      game.phase === 'vote' && room.vote?.endsAt ? Math.max(0, room.vote.endsAt - Date.now()) : null,
+    timedOut: game.timedOut,
+    debateSeconds: game.settings.debateSeconds,
+    debateLeft:
+      game.phase === 'debate' && room.clock ? Math.max(0, room.clock.endsAt - Date.now()) : null,
     myVote: game.votes[player.id] ?? null,
     candidates: game.candidates,
     lastResult: game.lastResult,

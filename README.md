@@ -13,7 +13,7 @@ Un jeu de soirée pour adultes. Tout le monde reçoit la même question « Qui d
 Les joueurs gagnent quand tous les undercovers sont trouvés. L’undercover gagne s’il ne reste que deux joueurs. Les questions ne sont révélées qu’à la fin.
 
 - 3 à 12 joueurs, deux undercovers possibles à partir de 6.
-- **Chrono du vote** réglable dans le menu, de 15 secondes à 5 minutes, ou désactivé (1 minute au départ). À la fin du temps, sur plusieurs téléphones, les votes déjà donnés comptent ; si personne n’a voté, personne n’est éliminé. Sur un seul téléphone, l’appli annonce la fin et vous indiquez le résultat.
+- **Chrono des justifications** réglable dans le menu, de 15 secondes à 5 minutes, ou désactivé (2 minutes au départ). À la fin du temps, l’appli passe au vote.
 - **Un seul téléphone** : on le fait passer, on pointe et on vote en vrai.
 - **Chacun son téléphone** : l’hôte crée la partie et partage le lien ou le code.
 - **Sur mesure** : un maître du jeu, qui ne joue pas, écrit les deux questions.

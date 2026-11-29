@@ -1,7 +1,7 @@
 // Éléments communs aux deux modes de jeu.
 
 import { h } from './dom.js';
-import { LEVELS, MIN_PLAYERS_TWO_UNDERCOVERS, VOTE_TIME, formatDuration } from '../shared/game.js';
+import { LEVELS, MIN_PLAYERS_TWO_UNDERCOVERS, DEBATE_TIME, formatDuration } from '../shared/game.js';
 
 export const screen = (key, ...children) => h('main', { class: 'screen', 'data-key': key }, ...children);
 
@@ -143,9 +143,9 @@ export function settingsPanel({ settings, playerCount, onChange, editable = true
     ], settings.undercovers, (undercovers) => onChange({ ...settings, undercovers }), !editable),
     twoAllowed ? null : h('p', { class: 'muted small' },
       `Deux undercovers à partir de ${MIN_PLAYERS_TWO_UNDERCOVERS} joueurs.`),
-    stepper('Chrono du vote', settings.voteSeconds, VOTE_TIME,
+    stepper('Chrono des justifications', settings.debateSeconds, DEBATE_TIME,
       (seconds) => (seconds ? formatDuration(seconds) : 'Sans chrono'),
-      (voteSeconds) => onChange({ ...settings, voteSeconds }), !editable));
+      (debateSeconds) => onChange({ ...settings, debateSeconds }), !editable));
 }
 
 export function questionForm(ui, onSubmit, error) {
@@ -213,13 +213,6 @@ export function pointingList(players, designations, turn) {
 }
 
 export function resultSummary(players, lastResult) {
-  if (lastResult?.timeout) {
-    return [
-      h('p', { class: 'stamp' }, 'Trop tard !'),
-      h('h1', {}, 'Temps écoulé'),
-      h('p', { class: 'lead' }, 'Personne n’a voté à temps : personne n’est éliminé.'),
-    ];
-  }
   if (!lastResult?.eliminatedId) {
     return [
       h('p', { class: 'stamp' }, 'Égalité !'),
