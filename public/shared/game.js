@@ -13,6 +13,15 @@ export const LEVELS = [
 ];
 export const NAME_MAX = 16;
 export const QUESTION_MAX = 240;
+// Durée du chrono du vote, en secondes (0 : pas de chrono).
+export const VOTE_TIME = { max: 300, step: 15, initial: 60 };
+
+export function formatDuration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (!minutes) return `${rest} s`;
+  return rest ? `${minutes} min ${String(rest).padStart(2, '0')}` : `${minutes} min`;
+}
 
 export class GameError extends Error {}
 
@@ -35,7 +44,12 @@ export function cleanQuestion(raw) {
 }
 
 export function defaultSettings() {
-  return { source: 'catalogue', levels: ['soft', 'trash', 'adulte'], undercovers: 1 };
+  return {
+    source: 'catalogue',
+    levels: ['soft', 'trash', 'adulte'],
+    undercovers: 1,
+    voteSeconds: VOTE_TIME.initial,
+  };
 }
 
 export function cleanSettings(raw, previous = defaultSettings()) {
@@ -46,6 +60,10 @@ export function cleanSettings(raw, previous = defaultSettings()) {
     if (levels.length) next.levels = levels;
   }
   if (raw?.undercovers === 1 || raw?.undercovers === 2) next.undercovers = raw.undercovers;
+  const time = raw?.voteSeconds;
+  if (Number.isInteger(time) && time >= 0 && time <= VOTE_TIME.max && time % VOTE_TIME.step === 0) {
+    next.voteSeconds = time;
+  }
   return next;
 }
 
@@ -141,6 +159,7 @@ export function createGame({ players, settings, gm = null, usedFamilies = [] }, 
     usedFamilies: [...usedFamilies],
     question: null,
     questionNumber: 0,
+    voteRound: 0, // augmente à chaque vote ou revote : le chrono repart
     history: [],
     phase: 'writing',
     winner: null,
@@ -201,6 +220,7 @@ export function startVote(game) {
   game.votes = {};
   game.candidates = null;
   game.lastResult = null;
+  game.voteRound += 1;
   game.phase = 'vote';
 }
 
@@ -231,6 +251,16 @@ export function closeVote(game) {
   else declareTie(game, top, votes);
 }
 
+// Temps écoulé : les votes déjà donnés comptent, les autres s’abstiennent.
+export function expireVote(game) {
+  requirePhase(game, 'vote');
+  if (Object.keys(game.votes).length) closeVote(game);
+  else {
+    game.lastResult = { eliminatedId: null, wasUndercover: false, votes: {}, timeout: true };
+    game.phase = 'result';
+  }
+}
+
 // Égalité : un revote entre les ex æquo, puis personne n’est éliminé.
 export function declareTie(game, ids, votes = {}) {
   requirePhase(game, 'vote');
@@ -243,6 +273,7 @@ export function declareTie(game, ids, votes = {}) {
   if (unique.length < 2) fail('Une égalité concerne au moins deux joueurs.');
   unique.forEach((id) => requireAlive(game, id));
   game.candidates = unique;
+  game.voteRound += 1;
   game.votes = {};
   game.lastResult = { tie: unique, votes };
 }

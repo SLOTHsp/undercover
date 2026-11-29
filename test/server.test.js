@@ -129,6 +129,31 @@ test('reconnexion, place libérée, exclusion et nouveau venu', async (t) => {
   assert.equal(dan.removed, true);
 });
 
+test('chrono : le serveur clôt le vote et relance pour un revote', async (t) => {
+  // 1 « seconde » de jeu = 20 ms, soit un chrono de 15 s réduit à 300 ms.
+  const { table } = await setup(t, { secondMs: 20 });
+  const { clients } = await table(['Ana', 'Bob', 'Cléo', 'Dan']);
+  const [host, bob] = clients;
+  const ids = clients.map((c) => c.state.you.id);
+  await host.act('settings', { settings: { voteSeconds: 15 } });
+  await host.act('start');
+  for (const c of clients) await c.act('designate', { targetId: ids[0] });
+  assert.equal(host.state.game.voteLeft, null);
+  await host.act('startVote');
+  assert.ok(bob.state.game.voteLeft > 0 && bob.state.game.voteLeft <= 300);
+
+  // Égalité complète avant la fin : le revote a son propre chrono.
+  await clients[0].act('vote', { targetId: ids[1] });
+  await clients[1].act('vote', { targetId: ids[0] });
+  await wait(400);
+  assert.equal(host.state.game.phase, 'vote');
+  assert.equal(host.state.game.candidates.length, 2);
+  assert.ok(host.state.game.voteLeft > 0);
+  await wait(400);
+  assert.equal(host.state.game.phase, 'result');
+  assert.equal(host.state.game.lastResult.timeout, true);
+});
+
 test('l’hôte absent est remplacé', async (t) => {
   const { table } = await setup(t, { hostGraceMs: 50 });
   const { clients } = await table(['Ana', 'Bob']);

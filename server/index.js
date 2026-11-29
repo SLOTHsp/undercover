@@ -2,12 +2,12 @@ import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
-import { GameError } from '../public/shared/game.js';
+import { GameError, expireVote } from '../public/shared/game.js';
 import { Rooms, applyAction, passHost, viewFor } from './rooms.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public', import.meta.url));
 
-export function startServer({ port = 3000, hostGraceMs = 90_000 } = {}) {
+export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000 } = {}) {
   const app = express();
   app.disable('x-powered-by');
   const rooms = new Rooms();
@@ -28,7 +28,32 @@ export function startServer({ port = 3000, hostGraceMs = 90_000 } = {}) {
   const io = new Server(http, { maxHttpBufferSize: 10_000 });
   const hostTimers = new Map();
 
+  const voteTimers = new Map();
+
+  // Lance, garde ou arrête le chrono selon l'étape de la partie.
+  const syncVoteTimer = (room) => {
+    const { game, code } = room;
+    const running = rooms.map.get(code) === room && game?.phase === 'vote' && game.settings.voteSeconds;
+    if (running && room.vote?.game === game && room.vote.round === game.voteRound) return;
+    clearTimeout(voteTimers.get(code));
+    voteTimers.delete(code);
+    room.vote = null;
+    if (!running) return;
+    const duration = game.settings.voteSeconds * secondMs;
+    const vote = { game, round: game.voteRound, endsAt: Date.now() + duration };
+    room.vote = vote;
+    const timer = setTimeout(() => {
+      if (rooms.map.get(code) !== room || room.vote !== vote) return;
+      if (room.game !== game || game.phase !== 'vote') return;
+      expireVote(game);
+      broadcast(room);
+    }, duration);
+    timer.unref?.();
+    voteTimers.set(code, timer);
+  };
+
   const broadcast = (room) => {
+    syncVoteTimer(room);
     for (const socket of io.sockets.sockets.values()) {
       const { code, playerId } = socket.data;
       if (code !== room.code) continue;
@@ -144,6 +169,7 @@ export function startServer({ port = 3000, hostGraceMs = 90_000 } = {}) {
           new Promise((done) => {
             clearInterval(sweeper);
             hostTimers.forEach(clearTimeout);
+            voteTimers.forEach(clearTimeout);
             io.close(() => done());
           }),
       });

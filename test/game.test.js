@@ -172,6 +172,30 @@ test('sur mesure : maître du jeu exclu, undercover conservé', () => {
   assert.equal(undercovers(g)[0].id, before);
 });
 
+test('chrono : réglage borné et fin du temps', () => {
+  assert.equal(G.cleanSettings({}).voteSeconds, 60);
+  assert.equal(G.cleanSettings({ voteSeconds: 0 }).voteSeconds, 0);
+  assert.equal(G.cleanSettings({ voteSeconds: 90 }).voteSeconds, 90);
+  for (const bad of [-15, 7, 315, '30', NaN]) assert.equal(G.cleanSettings({ voteSeconds: bad }).voteSeconds, 60);
+  assert.equal(G.formatDuration(45), '45 s');
+  assert.equal(G.formatDuration(75), '1 min 15');
+  assert.equal(G.formatDuration(120), '2 min');
+
+  const empty = make(4);
+  toVote(empty);
+  G.expireVote(empty);
+  assert.equal(empty.phase, 'result');
+  assert.equal(empty.lastResult.timeout, true);
+  assert.equal(G.alivePlayers(empty).length, 4);
+
+  const partial = make(5);
+  toVote(partial);
+  const [target, voter] = civilians(partial);
+  G.castVote(partial, voter.id, target.id);
+  G.expireVote(partial);
+  assert.equal(partial.lastResult.eliminatedId, target.id);
+});
+
 test('départ d’un joueur en cours de partie', () => {
   const g = make(5);
   const [x, y] = civilians(g);

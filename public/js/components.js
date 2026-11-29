@@ -1,7 +1,7 @@
 // Éléments communs aux deux modes de jeu.
 
 import { h } from './dom.js';
-import { LEVELS, MIN_PLAYERS_TWO_UNDERCOVERS } from '../shared/game.js';
+import { LEVELS, MIN_PLAYERS_TWO_UNDERCOVERS, VOTE_TIME, formatDuration } from '../shared/game.js';
 
 export const screen = (key, ...children) => h('main', { class: 'screen', 'data-key': key }, ...children);
 
@@ -88,6 +88,23 @@ function segmented(label, options, value, onChange, disabled) {
         }, o.label))));
 }
 
+function stepper(label, value, { max, step }, format, onChange, disabled) {
+  const arrow = (text, name, next) =>
+    h('button', {
+      type: 'button',
+      class: 'step',
+      'aria-label': name,
+      disabled: disabled || next < 0 || next > max,
+      onclick: () => onChange(next),
+    }, text);
+  return h('fieldset', { class: 'field' },
+    h('legend', {}, label),
+    h('div', { class: 'stepper' },
+      arrow('−', 'Moins de temps', value - step),
+      h('output', { 'aria-live': 'polite' }, format(value)),
+      arrow('+', 'Plus de temps', value + step)));
+}
+
 export function settingsPanel({ settings, playerCount, onChange, editable = true, gmOptions, gmId, onGm }) {
   const custom = settings.source === 'custom';
   const twoAllowed = playerCount >= MIN_PLAYERS_TWO_UNDERCOVERS;
@@ -125,7 +142,10 @@ export function settingsPanel({ settings, playerCount, onChange, editable = true
       { value: 2, label: 'Deux', disabled: !twoAllowed && settings.undercovers !== 2 },
     ], settings.undercovers, (undercovers) => onChange({ ...settings, undercovers }), !editable),
     twoAllowed ? null : h('p', { class: 'muted small' },
-      `Deux undercovers à partir de ${MIN_PLAYERS_TWO_UNDERCOVERS} joueurs.`));
+      `Deux undercovers à partir de ${MIN_PLAYERS_TWO_UNDERCOVERS} joueurs.`),
+    stepper('Chrono du vote', settings.voteSeconds, VOTE_TIME,
+      (seconds) => (seconds ? formatDuration(seconds) : 'Sans chrono'),
+      (voteSeconds) => onChange({ ...settings, voteSeconds }), !editable));
 }
 
 export function questionForm(ui, onSubmit, error) {
@@ -193,6 +213,13 @@ export function pointingList(players, designations, turn) {
 }
 
 export function resultSummary(players, lastResult) {
+  if (lastResult?.timeout) {
+    return [
+      h('p', { class: 'stamp' }, 'Trop tard !'),
+      h('h1', {}, 'Temps écoulé'),
+      h('p', { class: 'lead' }, 'Personne n’a voté à temps : personne n’est éliminé.'),
+    ];
+  }
   if (!lastResult?.eliminatedId) {
     return [
       h('p', { class: 'stamp' }, 'Égalité !'),

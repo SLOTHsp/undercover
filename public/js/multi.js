@@ -3,6 +3,7 @@
 import { h, store } from './dom.js';
 import * as G from '../shared/game.js';
 import * as C from './components.js';
+import { chrono } from './timer.js';
 
 const SESSION = 'uc.session';
 const NAME = 'uc.name';
@@ -64,6 +65,8 @@ export function createMulti({ render, goHome }) {
       render();
     });
     socket.on('state', (next) => {
+      // Le serveur donne le temps restant : l'horloge du téléphone n'a pas besoin d'être juste.
+      if (next.game?.voteLeft != null) next.game.voteEndsAt = Date.now() + next.game.voteLeft;
       state = next;
       // Les choix en cours sont oubliés quand on change d'étape.
       const g = next.game;
@@ -358,6 +361,7 @@ export function createMulti({ render, goHome }) {
       const sent = game.myVote && picked === game.myVote;
       return wrap(
         h('h1', {}, revote ? 'Égalité : on revote' : 'Votez'),
+        chrono(game.voteEndsAt, game.voteSeconds),
         revote
           ? [h('p', { class: 'lead' }, 'Départagez les ex æquo.'), C.ballotList(game.players, game.lastResult?.votes)]
           : h('p', { class: 'lead' }, 'Qui est l’undercover ? Les votes sont révélés en même temps.'),

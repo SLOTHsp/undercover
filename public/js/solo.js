@@ -4,6 +4,7 @@ import { h, store } from './dom.js';
 import * as G from '../shared/game.js';
 import * as C from './components.js';
 import { countdown } from './effects.js';
+import { chrono } from './timer.js';
 
 const KEY = 'uc.solo';
 
@@ -18,6 +19,7 @@ const fresh = () => ({
 
 export function createSolo({ render, goHome }) {
   let data = { ...fresh(), ...store.get(KEY) };
+  data.settings = G.cleanSettings(data.settings);
   let ui = {};
   const save = () => store.set(KEY, data);
 
@@ -25,11 +27,17 @@ export function createSolo({ render, goHome }) {
   const run = (action) => {
     try {
       const before = data.game?.questionNumber;
+      const voteBefore = data.game?.phase === 'vote' ? data.game.voteRound : null;
       action();
       if (data.game) {
         data.usedFamilies = [...data.game.usedFamilies];
         // Nouvelle question : chacun doit la lire à son tour.
         if (data.game.questionNumber !== before) data.readers = G.alivePlayers(data.game).map((p) => p.id);
+        // Nouveau vote ou revote : le chrono repart.
+        const { phase, voteRound, settings } = data.game;
+        if (phase === 'vote' && voteRound !== voteBefore) {
+          data.voteEndsAt = settings.voteSeconds ? Date.now() + settings.voteSeconds * 1000 : null;
+        }
       }
       ui = {};
       save();
@@ -230,6 +238,7 @@ export function createSolo({ render, goHome }) {
       return C.screen(`vote-${revote}-${Boolean(ui.tie)}`,
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, ui.tie ? 'Qui est à égalité ?' : revote ? 'Revote' : 'Votez'),
+        chrono(data.voteEndsAt, game.settings.voteSeconds, { announceEnd: true }),
         h('p', { class: 'lead' },
           ui.tie ? 'Touchez toutes les personnes ex æquo.'
           : revote ? 'Revotez à voix haute entre les ex æquo, puis indiquez le résultat.'

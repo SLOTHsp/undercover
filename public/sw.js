@@ -1,8 +1,8 @@
 // Réseau d’abord, copie locale en secours : le mode un téléphone marche hors ligne.
-const CACHE = 'undercover-v2';
+const CACHE = 'undercover-v3';
 const FILES = [
   './', 'index.html', 'styles.css', 'fonts.css', 'manifest.webmanifest', 'icons/icon.svg',
-  'js/app.js', 'js/dom.js', 'js/components.js', 'js/solo.js', 'js/multi.js', 'js/effects.js',
+  'js/app.js', 'js/dom.js', 'js/components.js', 'js/solo.js', 'js/multi.js', 'js/effects.js', 'js/timer.js',
   'shared/game.js', 'shared/questions.js',
   ...['bodoni-moda-latin-400-normal', 'bodoni-moda-latin-400-italic', 'bodoni-moda-latin-500-normal',
     'instrument-sans-latin-400-normal', 'instrument-sans-latin-500-normal', 'instrument-sans-latin-600-normal',
