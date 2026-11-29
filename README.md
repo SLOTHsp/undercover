@@ -59,6 +59,17 @@ npm start      # http://localhost:3000
 npm test
 ```
 
+## Appli Android (APK)
+
+L’appli Android contient le jeu complet en mode **un seul téléphone** et fonctionne sans réseau (Android 8 ou plus récent).
+
+```sh
+apt install openjdk-21-jdk-headless aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 zip
+./android/build.sh   # crée android/build/undercover.apk
+```
+
+L’appli embarque une copie de `public/` : reconstruisez-la après avoir modifié le jeu ou les questions. Gardez toujours la même clé de signature (`UC_KEYSTORE`, `UC_KEYSTORE_PASS`), sinon il faut désinstaller l’ancienne version avant d’installer la nouvelle. La clé n’est pas versionnée.
+
 ## Ajouter des questions
 
 Tout est dans `public/shared/questions.js`. Chaque ligne est une famille, dont le jeu tire deux questions proches. Toutes commencent par « Qui de nous pourrait » ou « Qui de nous serait capable de ». Le jeu tire à parts égales les paires où un mot change et celles qui gardent le même sujet sous un autre angle.
@@ -96,4 +107,4 @@ F('soft', 'Qui de nous pourrait sauter {a} {b} ?',
 | `server/` | Le serveur des parties à plusieurs téléphones (Express et Socket.IO) |
 | `test/` | Les tests |
 
-Le mode un seul téléphone ne dépend pas du serveur, ce qui prépare la future version APK.
+Le mode un seul téléphone ne dépend pas du serveur : c’est lui qu’embarque l’APK, construit depuis `android/`.

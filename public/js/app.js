@@ -4,6 +4,8 @@ import { createSolo } from './solo.js';
 import { createMulti } from './multi.js';
 import { playEffect } from './effects.js';
 
+// Dans l’appli Android, seul le mode un seul téléphone existe.
+const inApp = location.hostname === 'appassets.androidplatform.net';
 const root = document.getElementById('app');
 let mode = 'home';
 
@@ -30,8 +32,10 @@ function home() {
         [...'Undercover'].map((letter) => h('span', { 'aria-hidden': 'true' }, letter))),
       h('p', { class: 'lead' }, 'Une seule question est différente. Personne ne sait qui l’a reçue.')),
     h('div', { class: 'modes' },
-      button('Chacun son téléphone', () => go('multi')),
-      button('Un seul téléphone', () => go('solo'), { kind: 'secondary' })),
+      inApp
+        ? button('Jouer', () => go('solo'))
+        : [button('Chacun son téléphone', () => go('multi')),
+           button('Un seul téléphone', () => go('solo'), { kind: 'secondary' })]),
     h('details', { class: 'rules' },
       h('summary', {}, 'Comment jouer'),
       h('ol', {},
@@ -42,14 +46,21 @@ function home() {
 }
 
 // Un lien d’invitation ouvre directement l’écran pour rejoindre.
-const invite = new URLSearchParams(location.search).get('partie');
+const invite = inApp ? null : new URLSearchParams(location.search).get('partie');
 if (invite) {
   mode = 'multi';
   multi.open(invite.slice(0, 4));
-} else if (location.hash === '#solo' || location.hash === '#multi') {
+} else if (location.hash === '#solo' || (location.hash === '#multi' && !inApp)) {
   mode = location.hash.slice(1);
   if (mode === 'multi') multi.open();
 }
 render();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Bouton retour d’Android : revient à l’accueil ; à l’accueil, l’appli passe en arrière-plan.
+window.ucBack = () => {
+  if (mode === 'home') return false;
+  goHome();
+  return true;
+};
+
+if (!inApp && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
