@@ -60,16 +60,23 @@ npm test
 
 ## Ajouter des questions
 
-Tout est dans `public/shared/questions.js`. Une famille croise deux éléments et donne quatre questions ; le jeu en tire deux qui ne diffèrent que par un seul.
+Tout est dans `public/shared/questions.js`. Chaque ligne est une famille, dont le jeu tire deux questions proches.
 
 ```js
-F('trash', 'Qui de nous pourrait vomir {a} {b} ?',
-  ['sur le canapé', 'dans le lit'], ['de {joueur}', 'de ses beaux-parents']);
+// « Qui de nous pourrait … ? » (D : « a déjà », H : « déteste le plus »)
+P('soft', 'rater son avion', 'oublier son passeport');
+
+// Phrase libre
+V('trash', 'Qui de nous est le plus {a} ?', ['crade', 'flemmard']);
+
+// Deux détails croisés : les questions tirées ne diffèrent que par un seul
+F('soft', 'Qui de nous pourrait sauter {a} {b} ?',
+  ['habillé', 'nu'], ['dans une piscine', 'dans la Garonne']);
 ```
 
 - Niveaux : `soft`, `trash`, `adulte` (+18).
 - `{joueur}` est remplacé par le prénom d’un participant tiré au sort.
-- Vérifiez que les quatre combinaisons se lisent bien. `npm test` contrôle le format ; si vous ajoutez des familles, mettez à jour les totaux (100 et 400) dans `test/game.test.js`.
+- Gardez des questions courtes, et pas de membres de la famille. `npm test` le vérifie (95 caractères maximum, 80 % de questions à 70 caractères ou moins).
 
 ## Bon à savoir
 

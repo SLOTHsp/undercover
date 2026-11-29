@@ -57,17 +57,23 @@ export function fillPlayer(text, name) {
     .replaceAll('{joueur}', name);
 }
 
-export function renderQuestion(family, i, j) {
-  return family.s.replace('{a}', family.a[i]).replace('{b}', family.b[j]);
+export function renderQuestion(family, i, j = 0) {
+  const text = family.s.replace('{a}', family.a[i]);
+  return family.b ? text.replace('{b}', family.b[j]) : text;
 }
 
-// Deux questions d’une même famille qui ne diffèrent que par un seul élément.
-const ONE_DIFFERENCE_PAIRS = [
-  [[0, 0], [0, 1]],
-  [[1, 0], [1, 1]],
-  [[0, 0], [1, 0]],
-  [[0, 1], [1, 1]],
-];
+// Les paires de questions d’une famille qui ne diffèrent que par un seul élément.
+export function pairsOf(family) {
+  if (!family.b) {
+    return family.a.flatMap((_, i) => family.a.slice(i + 1).map((__, k) => [[i], [i + k + 1]]));
+  }
+  return [
+    [[0, 0], [0, 1]],
+    [[1, 0], [1, 1]],
+    [[0, 0], [1, 0]],
+    [[0, 1], [1, 1]],
+  ];
+}
 
 export function drawQuestion(game, rng = Math.random) {
   const allowed = FAMILIES.filter((f) => game.settings.levels.includes(f.l));
@@ -79,7 +85,7 @@ export function drawQuestion(game, rng = Math.random) {
   }
   const family = pick(rng, fresh);
   game.usedFamilies.push(family.id);
-  let [first, second] = pick(rng, ONE_DIFFERENCE_PAIRS);
+  let [first, second] = pick(rng, pairsOf(family));
   if (rng() < 0.5) [first, second] = [second, first];
   const target = pick(rng, game.players).name;
   return {

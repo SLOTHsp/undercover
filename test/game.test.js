@@ -10,23 +10,31 @@ const undercovers = (g) => g.players.filter((p) => p.undercover);
 const civilians = (g) => g.players.filter((p) => !p.undercover);
 const toVote = (g) => { G.closeDesignation(g); G.startVote(g); };
 
-test('catalogue : 100 familles, 400 questions bien formées et uniques', () => {
-  assert.equal(FAMILIES.length, 100);
-  const seen = new Set();
+const variants = (family) =>
+  family.a.flatMap((_, i) => (family.b ?? [null]).map((__, j) => [i, j]));
+
+test('catalogue : questions bien formées, uniques, courtes et sans famille', () => {
+  assert.ok(FAMILIES.length >= 200, `${FAMILIES.length} familles`);
+  for (const level of G.LEVELS) assert.ok(FAMILIES.filter((f) => f.l === level.id).length >= 50, level.id);
+  const familyWords = /(?<!\p{L})(m[èe]res?|p[èe]res?|mamans?|papas?|parents?|fr[èe]res?|s[œo]e?urs?|grands?-(m[èe]re|p[èe]re|parents?)|mamie|papy|papi|tonton|tata|oncle|tante|cousine?s?|famille|beaux?-\p{L}+|belles?-\p{L}+|enfants?|fils|filles?|neveu|ni[èe]ce)(?!\p{L})/iu;
+  const all = [];
   for (const family of FAMILIES) {
     assert.ok(G.LEVELS.some((l) => l.id === family.l), family.id);
-    assert.equal(family.a.length, 2);
-    assert.equal(family.b.length, 2);
+    assert.ok(family.a.length >= 2 && G.pairsOf(family).length >= 1, family.id);
     for (const name of ['Alice', 'Hugo', 'Marc', 'Yann']) {
-      for (const i of [0, 1]) for (const j of [0, 1]) {
+      for (const [i, j] of variants(family)) {
         const q = G.fillPlayer(G.renderQuestion(family, i, j), name);
         assert.match(q, /^Qui de nous .+ \?$/, q);
         assert.doesNotMatch(q, /[{}]| {2}|\bde de\b|\bde d’|\bde (Alice|Hugo)\b|d’(Marc|Yann)|\bde un\b/, q);
-        if (name === 'Marc') seen.add(q);
+        assert.doesNotMatch(q, familyWords, q);
+        assert.ok(q.length <= 95, `trop longue (${q.length}) : ${q}`);
+        if (name === 'Marc') all.push(q);
       }
     }
   }
-  assert.equal(seen.size, 400);
+  assert.equal(new Set(all).size, all.length, all.filter((q, i) => all.indexOf(q) !== i).join('\n'));
+  const short = all.filter((q) => q.length <= 70).length;
+  assert.ok(short / all.length >= 0.8, `seulement ${short} courtes sur ${all.length}`);
 });
 
 test('prénoms : élision et caractères spéciaux', () => {
@@ -41,7 +49,7 @@ test('tirage : les deux questions ne diffèrent que par un élément', () => {
     const g = make(4);
     const f = FAMILIES.find((x) => x.id === g.question.familyId);
     const all = [];
-    for (const i of [0, 1]) for (const j of [0, 1]) {
+    for (const [i, j] of variants(f)) {
       for (const p of g.players) all.push({ i, j, who: p.name, q: G.fillPlayer(G.renderQuestion(f, i, j), p.name) });
     }
     const match = all.filter((c) => c.q === g.question.common).some((c) =>
