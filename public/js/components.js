@@ -56,7 +56,7 @@ export function secretCard(question, open, onToggle) {
     open
       ? [h('span', { class: 'card-question' }, question), h('span', { class: 'card-hint' }, 'Toucher pour cacher')]
       : [h('span', { class: 'seal', 'aria-hidden': 'true' }, 'U'),
-         h('span', { class: 'card-hint' }, 'Toucher pour lire votre question')]);
+         h('span', { class: 'card-hint' }, 'Toucher pour lire')]);
 }
 
 // Liste de joueurs à choisir (un seul, ou plusieurs pour une égalité).
@@ -115,7 +115,7 @@ export function settingsPanel({ settings, playerCount, onChange, editable = true
     ], settings.source, (source) => onChange({ ...settings, source }), !editable),
     custom
       ? h('label', { class: 'field', 'data-key': 'gm' },
-          h('span', {}, 'Maître du jeu (il écrit les questions et ne joue pas)'),
+          h('span', {}, 'Maître du jeu'),
           h('select', { value: gmId ?? '', disabled: !editable, onchange: (e) => onGm(e.target.value || null) },
             h('option', { value: '' }, 'Choisir une personne'),
             gmOptions.map((p) => h('option', { value: p.id, selected: p.id === gmId }, p.name))))
@@ -141,8 +141,6 @@ export function settingsPanel({ settings, playerCount, onChange, editable = true
       { value: 1, label: 'Un' },
       { value: 2, label: 'Deux', disabled: !twoAllowed && settings.undercovers !== 2 },
     ], settings.undercovers, (undercovers) => onChange({ ...settings, undercovers }), !editable),
-    twoAllowed ? null : h('p', { class: 'muted small' },
-      `Deux undercovers à partir de ${MIN_PLAYERS_TWO_UNDERCOVERS} joueurs.`),
     stepper('Chrono des justifications', settings.debateSeconds, DEBATE_TIME,
       (seconds) => (seconds ? formatDuration(seconds) : 'Sans chrono'),
       (debateSeconds) => onChange({ ...settings, debateSeconds }), !editable));

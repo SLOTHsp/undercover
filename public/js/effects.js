@@ -26,20 +26,25 @@ function addLayer(layer) {
   return layer;
 }
 
-// Affiche les mots un par un en grand. Un appui ferme le tout.
-export function announce(words, duration = 700) {
+// Affiche les mots un par un en grand. Un appui ferme le tout, sauf quand une
+// suite est prévue (« then ») : un appui involontaire ne doit pas l'annuler.
+export function announce(words, duration = 700, then = null) {
   clearEffects();
-  const layer = addLayer(h('div', { class: 'fx-overlay', role: 'status', onclick: clearEffects }));
+  const layer = addLayer(h('div', { class: 'fx-overlay', role: 'status', onclick: then ? null : clearEffects }));
   words.forEach((word, i) => {
     timers.push(setTimeout(() => {
       layer.replaceChildren(h('span', { class: word.length > 2 ? 'fx-word' : 'fx-number' }, word));
       vibrate(i === words.length - 1 ? 120 : 30);
     }, i * duration));
   });
-  timers.push(setTimeout(clearEffects, words.length * duration + 250));
+  timers.push(setTimeout(() => {
+    clearEffects();
+    then?.();
+  }, words.length * duration + 250));
 }
 
-export const countdown = () => announce(['3', '2', '1', 'Pointez\u00a0!']);
+// Changer d'écran pendant le décompte l'annule, sa suite comprise.
+export const countdown = (then) => announce(['3', '2', '1', 'Pointez\u00a0!'], 700, then);
 
 const COLORS = ['#cbab66', '#ede7da', '#e79aa6', '#7d2e40', '#7fb7b0'];
 

@@ -106,7 +106,7 @@ export function createSolo({ render, goHome }) {
                   update({ error: null });
                 },
               }, 'Retirer'))))
-        : h('p', { class: 'muted' }, `Ajoutez au moins ${G.MIN_PLAYERS} joueurs.`),
+        : null,
       C.settingsPanel({
         settings: data.settings,
         playerCount: players.length,
@@ -145,7 +145,6 @@ export function createSolo({ render, goHome }) {
     return C.screen('gm-write',
       C.topbar('Accueil', goHome),
       h('h1', {}, 'À vous d’écrire'),
-      h('p', { class: 'muted' }, 'Changez un seul détail pour semer le doute.'),
       C.questionForm(ui, (questions) => run(() => G.writeQuestions(game, questions)), ui.error));
   }
 
@@ -155,7 +154,7 @@ export function createSolo({ render, goHome }) {
     return C.screen('gm-brief',
       C.topbar('Accueil', goHome),
       h('div', { class: 'center' },
-        h('p', { class: 'lead' }, `${game.gm.name}, gardez le secret. L’undercover est`),
+        h('p', { class: 'lead' }, 'L’undercover est'),
         h('p', { class: 'huge accent' }, names),
         C.button('Cacher et distribuer les questions', () => {
           data.briefed = game.questionNumber;
@@ -173,7 +172,6 @@ export function createSolo({ render, goHome }) {
     return C.screen(key,
       C.topbar('Accueil', goHome),
       h('h1', {}, player.name),
-      h('p', { class: 'muted' }, 'Lisez à l’abri des regards.'),
       C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open, seen: true })),
       C.button(data.readers.length > 1 ? 'Cacher et passer au suivant' : 'Cacher et commencer', () => {
         data.readers.shift();
@@ -218,10 +216,8 @@ export function createSolo({ render, goHome }) {
       return C.screen('point',
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, 'Pointez du doigt'),
-        h('p', { class: 'lead' }, 'À la fin du décompte, chacun désigne la personne qui répond le mieux à sa question. Vous pouvez vous désigner vous-même.'),
         h('p', { class: 'big-finger', 'aria-hidden': 'true' }, '👉'),
-        C.button('Lancer le décompte', countdown),
-        C.button('C’est fait, on se justifie', () => run(() => G.closeDesignation(game)), { kind: 'secondary' }),
+        C.button('Lancer le décompte', () => countdown(() => run(() => G.closeDesignation(game)))),
         peekButton(),
         abandon());
     }
@@ -230,8 +226,6 @@ export function createSolo({ render, goHome }) {
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, 'Justifiez-vous'),
         chrono(data.debateEndsAt, game.settings.debateSeconds),
-        h('p', { class: 'lead' }, 'Débat ouvert : chacun explique pourquoi il a désigné cette personne.'),
-        h('p', { class: 'muted' }, 'Trouvez qui n’avait pas la même question.'),
         C.button('Passer au vote', () => run(() => G.startVote(game))),
         peekButton(),
         abandon());
@@ -248,10 +242,6 @@ export function createSolo({ render, goHome }) {
       return C.withEffect(C.screen(`vote-${revote}-${Boolean(ui.tie)}`,
         C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
         h('h1', {}, ui.tie ? 'Qui est à égalité ?' : revote ? 'Revote' : 'Votez'),
-        h('p', { class: 'lead' },
-          ui.tie ? 'Touchez toutes les personnes ex æquo.'
-          : revote ? 'Revotez à voix haute entre les ex æquo, puis indiquez le résultat.'
-          : 'Votez à voix haute, puis indiquez la personne désignée.'),
         C.playerPicker(options, selected, toggle),
         C.errorLine(ui.error),
         ui.tie

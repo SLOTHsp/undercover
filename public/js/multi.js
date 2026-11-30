@@ -268,7 +268,6 @@ export function createMulti({ render, goHome }) {
           C.confirmButton(ui, `kick-${p.id}`, 'Exclure', 'Confirmer', () => act({ type: 'kick', playerId: p.id }), render, 'link')));
     return h('details', { class: 'manage' },
       h('summary', {}, 'Gérer la partie'),
-      h('p', { class: 'muted small' }, 'Un joueur a changé de téléphone ? Libérez sa place, puis il rejoint avec le même prénom.'),
       h('ul', { class: 'roster' }, rows),
       game.phase !== 'end'
         ? C.confirmButton(ui, 'stop', 'Arrêter et revenir au salon', 'Confirmer l’arrêt', () => act({ type: 'lobby' }), render)
@@ -298,7 +297,7 @@ export function createMulti({ render, goHome }) {
     const status = !game.inGame
       ? (game.isGM ? null : h('p', { class: 'notice' }, 'Partie en cours. Vous jouerez à la prochaine.'))
       : game.alive || game.phase === 'end' ? null
-      : h('p', { class: 'notice' }, 'Vous êtes hors jeu : regardez la suite sans rien dévoiler.');
+      : h('p', { class: 'notice' }, 'Vous êtes hors jeu.');
     const waitHost = () => (you.isHost ? null : h('p', { class: 'waiting' }, `En attente de ${host?.name ?? 'l’hôte'}.`));
     const key = `${game.phase}-${game.questionNumber}-${Boolean(game.candidates)}`;
     const wrap = (...children) =>
@@ -317,7 +316,6 @@ export function createMulti({ render, goHome }) {
       return game.isGM
         ? wrap(
             h('h1', {}, 'À vous d’écrire'),
-            h('p', { class: 'muted' }, 'Changez un seul détail pour semer le doute.'),
             C.questionForm(ui, (questions) => act({ type: 'write', ...questions })))
         : wrap(h('h1', {}, 'Patience'), h('p', { class: 'lead' }, `${game.gm.name} écrit les questions.`));
     }
@@ -347,9 +345,7 @@ export function createMulti({ render, goHome }) {
       return C.withEffect(wrap(
         h('h1', {}, 'Justifiez-vous'),
         chrono(game.debateEndsAt, game.debateSeconds),
-        h('p', { class: 'lead' }, 'Débat ouvert : chacun explique son propre choix.'),
         C.pointingList(game.players, game.designations),
-        h('p', { class: 'muted' }, 'Trouvez qui n’avait pas la même question.'),
         card(),
         you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : waitHost()), 'point');
     }
@@ -362,9 +358,7 @@ export function createMulti({ render, goHome }) {
       const sent = game.myVote && picked === game.myVote;
       return C.withEffect(wrap(
         h('h1', {}, revote ? 'Égalité : on revote' : 'Votez'),
-        revote
-          ? [h('p', { class: 'lead' }, 'Départagez les ex æquo.'), C.ballotList(game.players, game.lastResult?.votes)]
-          : h('p', { class: 'lead' }, 'Qui est l’undercover ? Les votes sont révélés en même temps.'),
+        revote ? C.ballotList(game.players, game.lastResult?.votes) : null,
         active
           ? [C.playerPicker(options, picked ? [picked] : [], (id) => update({ target: id })),
              C.button(
