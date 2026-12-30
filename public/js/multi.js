@@ -73,8 +73,8 @@ export function createMulti({ render, goHome }) {
       const g = next.game;
       const key = g ? `${g.phase}-${g.questionNumber}-${Boolean(g.candidates)}` : 'lobby';
       if (key !== uiKey) {
-        const sameQuestion = g && ui.question === g.questionNumber;
-        ui = { open: sameQuestion ? ui.open : false, question: g?.questionNumber };
+        // La question se referme à chaque étape : les voisins de table ne la voient pas.
+        ui = { question: g?.questionNumber, menu: ui.menu };
         uiKey = key;
         // Un petit signal quand c'est à vous de jouer (le téléphone est souvent posé).
         if (g?.inGame && g.alive && ['designation', 'debate', 'vote'].includes(g.phase)) vibrate(80);
@@ -131,7 +131,8 @@ export function createMulti({ render, goHome }) {
       await connect();
       await whenConnected();
       const reply = await send(event, payload);
-      if (!reply.ok) update({ error: reply.error });
+      // Code du lien périmé : on laisse en écrire un autre.
+      if (!reply.ok) update({ error: reply.error, askCode: ui.askCode || /code/.test(reply.error) });
       else {
         saveSession({ code: reply.code, token: reply.token });
         store.set(NAME, G.cleanName(payload.name));
@@ -179,7 +180,7 @@ export function createMulti({ render, goHome }) {
     const previous = lastSession();
     const input = (name, props) =>
       h('input', { ...props, value: form[name], oninput: (e) => (form[name] = e.target.value) });
-    const invited = Boolean(new URLSearchParams(location.search).get('partie'));
+    const invited = Boolean(new URLSearchParams(location.search).get('partie')) && !ui.askCode;
     return C.screen('entry',
       C.topbar('Accueil', goHome),
       h('h1', {}, invited ? 'Rejoindre la partie' : 'Chacun son téléphone'),
@@ -192,14 +193,13 @@ export function createMulti({ render, goHome }) {
       },
         h('label', { class: 'field' }, h('span', {}, 'Votre prénom'),
           input('name', { maxlength: G.NAME_MAX, autocomplete: 'nickname' })),
-        h('label', { class: 'field' }, h('span', {}, 'Code de la partie'),
-          input('code', { class: 'code-input', maxlength: 4, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCD' })),
+        invited ? null : h('label', { class: 'field', 'data-key': 'code' }, h('span', {}, 'Code de la partie'),
+          input('code', { class: 'code-input', maxlength: 4, autocomplete: 'off', autocapitalize: 'characters' })),
         C.errorLine(ui.error),
         ui.slow ? h('p', { class: 'muted', role: 'status' }, 'Le serveur se réveille, cela peut prendre une minute…') : null,
         h('button', { type: 'submit', class: 'btn btn-primary', disabled: busy }, busy ? 'Connexion…' : 'Rejoindre')),
-      h('div', { class: 'divider' }),
-      C.button('Créer une nouvelle partie', () => enter('create', { name: form.name }), { kind: 'secondary', disabled: busy }),
-      previous
+      invited ? null : C.button('Créer une partie', () => enter('create', { name: form.name }), { kind: 'secondary', disabled: busy }),
+      previous && !invited
         ? C.button(`Reprendre la partie ${previous.code}`, async () => {
             store.set(SESSION, previous, 'sessionStorage');
             try {
@@ -226,7 +226,14 @@ export function createMulti({ render, goHome }) {
     }
   }
 
-  const leaveButton = () => C.confirmButton(ui, 'leave', 'Quitter la partie', 'Confirmer le départ', leave, render);
+  const invite = () => h('div', { class: 'invite' },
+    h('p', { class: 'code', 'aria-label': `Code de la partie : ${state.code}` }, state.code),
+    C.button(ui.copied ? 'Lien copié' : 'Partager le lien', share, { kind: 'secondary' }),
+    ui.showLink ? h('p', { class: 'link-text' }, link()) : null);
+
+  const leaveLink = () =>
+    h('header', { class: 'topbar' },
+      C.confirmButton(ui, 'leave', 'Quitter', 'Confirmer le départ', leave, render, 'link'));
 
   function lobby() {
     const { you, players, settings, gmId } = state;
@@ -240,37 +247,32 @@ export function createMulti({ render, goHome }) {
       : null;
 
     return C.screen('lobby',
-      h('div', { class: 'invite' },
-        h('p', { class: 'muted' }, 'Code de la partie'),
-        h('p', { class: 'code' }, state.code),
-        C.button(ui.copied ? 'Lien copié' : 'Partager le lien', share, { kind: 'secondary' }),
-        ui.showLink ? h('p', { class: 'link-text' }, link()) : null),
+      leaveLink(),
+      invite(),
       state.notice ? h('p', { class: 'notice' }, state.notice) : null,
-      h('h2', {}, `Autour de la table : ${players.length}`),
-      h('ul', { class: 'roster' }, players.map((p) =>
+      h('ul', { class: 'roster', 'aria-label': `${players.length} joueurs` }, players.map((p) =>
         h('li', { class: p.connected ? '' : 'away' },
-          h('span', {}, p.name, p.id === you.id ? ' (vous)' : ''),
-          p.isHost ? h('span', { class: 'tag' }, 'hôte') : null,
-          custom && p.id === gmId ? h('span', { class: 'tag' }, 'maître du jeu') : null,
-          p.connected ? null : h('span', { class: 'tag' }, 'absent'),
+          h('span', {}, p.name,
+            p.connected ? null : h('span', { class: 'tag' }, 'absent'),
+            p.connected && p.id === you.id ? h('span', { class: 'tag' }, 'vous') : null),
           you.isHost && p.id !== you.id
-            ? C.confirmButton(ui, `kick-${p.id}`, 'Retirer', 'Confirmer', () => act({ type: 'kick', playerId: p.id }), render, 'link')
+            ? C.confirmButton(ui, `kick-${p.id}`, '×', 'Retirer', () => act({ type: 'kick', playerId: p.id }), render, 'remove', `Retirer ${p.name}`)
             : null))),
-      C.settingsPanel({
-        settings,
-        playerCount: ready.length,
-        editable: you.isHost,
-        onChange: (next) => act({ type: 'settings', settings: next }),
-        gmOptions: players,
-        gmId,
-        onGm: (id) => act({ type: 'settings', settings, gmId: id }),
-      }),
-      C.errorLine(ui.error),
       you.isHost
-        ? [C.button('Commencer la partie', () => act({ type: 'start' }), { disabled: Boolean(blocker) }),
-           blocker ? h('p', { class: 'muted small' }, blocker) : null]
-        : h('p', { class: 'waiting' }, `En attente de ${host?.name ?? 'l’hôte'}.`),
-      leaveButton());
+        ? C.settingsPanel({
+            settings,
+            playerCount: ready.length,
+            onChange: (next) => act({ type: 'settings', settings: next }),
+            gmOptions: players,
+            gmId,
+            onGm: (id) => act({ type: 'settings', settings, gmId: id }),
+          })
+        : C.settingsSummary({ settings, gmName: players.find((p) => p.id === gmId)?.name }),
+      C.actions(
+        C.errorLine(ui.error),
+        you.isHost
+          ? C.button(blocker ?? 'Commencer la partie', () => act({ type: 'start' }), { disabled: Boolean(blocker) })
+          : h('p', { class: 'waiting' }, `${host?.name ?? 'L’hôte'} va lancer la partie.`)));
   }
 
   // Qui on attend : les noms aident la table à relancer le retardataire.
@@ -282,139 +284,139 @@ export function createMulti({ render, goHome }) {
     return h('p', { class: 'muted', role: 'status' }, `En attente de ${names}.`);
   };
 
-  // Outils de l'hôte pendant la partie.
-  function manage() {
+  // Tout ce qui ne sert pas à jouer le tour en cours.
+  function menu() {
     const { you, players, game } = state;
-    if (!you.isHost) return null;
-    const rows = players
-      .filter((p) => p.id !== you.id)
-      .map((p) =>
-        h('li', {},
-          h('span', {}, p.name),
-          p.connected ? null : h('span', { class: 'tag' }, p.freed ? 'place libérée' : 'absent'),
-          !p.connected && !p.freed
-            ? h('button', { type: 'button', class: 'link', onclick: () => act({ type: 'free', playerId: p.id }) }, 'Libérer sa place')
-            : null,
-          C.confirmButton(ui, `kick-${p.id}`, 'Exclure', 'Confirmer', () => act({ type: 'kick', playerId: p.id }), render, 'link')));
-    return h('details', { class: 'manage' },
-      h('summary', {}, 'Gérer la partie'),
-      h('ul', { class: 'roster' }, rows),
-      game.phase !== 'end'
-        ? C.confirmButton(ui, 'stop', 'Arrêter et revenir au salon', 'Confirmer l’arrêt', () => act({ type: 'lobby' }), render)
-        : null);
+    const others = players.filter((p) => p.id !== you.id);
+    return C.screen('menu',
+      C.topbar('Retour', () => update({ menu: false })),
+      invite(),
+      you.isHost && others.length
+        ? h('ul', { class: 'roster roster-wide' }, others.map((p) =>
+            h('li', { class: p.connected ? '' : 'away' },
+              h('span', {}, p.name,
+                p.connected ? null : h('span', { class: 'tag' }, p.freed ? 'place libérée' : 'absent')),
+              !p.connected && !p.freed
+                ? h('button', { type: 'button', class: 'link', onclick: () => act({ type: 'free', playerId: p.id }) }, 'Libérer sa place')
+                : null,
+              C.confirmButton(ui, `kick-${p.id}`, '×', 'Exclure', () => act({ type: 'kick', playerId: p.id }), render, 'remove', `Exclure ${p.name}`))))
+        : null,
+      C.actions(
+        C.errorLine(ui.error),
+        you.isHost && game.phase !== 'end'
+          ? C.confirmButton(ui, 'stop', 'Arrêter et revenir au salon', 'Confirmer l’arrêt', () => act({ type: 'lobby' }), render, 'secondary')
+          : null,
+        C.confirmButton(ui, 'leave', 'Quitter la partie', 'Confirmer le départ', leave, render)));
   }
 
   function gmPanel(game) {
-    if (!game.isGM) return null;
+    if (!game.isGM || game.phase === 'end') return null;
     const names = game.players.filter((p) => p.undercover).map((p) => p.name).join(' et ');
-    return h('section', { class: 'gm' },
-      h('h2', {}, 'Vous êtes maître du jeu'),
-      h('p', {}, 'Undercover : ', h('strong', { class: 'accent' }, names)),
+    return h('dl', { class: 'gm' },
+      h('dt', { class: 'accent' }, 'Undercover'), h('dd', {}, names),
       game.gmQuestion
-        ? h('dl', {},
-            h('dt', {}, 'Joueurs'), h('dd', {}, game.gmQuestion.common),
-            h('dt', {}, 'Undercover'), h('dd', {}, game.gmQuestion.trap))
+        ? [h('dt', {}, 'Sa question'), h('dd', {}, game.gmQuestion.trap),
+           h('dt', {}, 'Celle des autres'), h('dd', {}, game.gmQuestion.common)]
         : null);
   }
 
   function play() {
     const { you, game } = state;
+    if (ui.menu) return menu();
     const host = state.players.find((p) => p.isHost);
     const alive = game.players.filter((p) => p.alive);
     const active = game.inGame && game.alive;
-    const card = () =>
-      game.myQuestion ? C.secretCard(game.myQuestion, ui.open, () => update({ open: !ui.open })) : null;
-    const status = !game.inGame
-      ? (game.isGM ? null : h('p', { class: 'notice' }, 'Partie en cours. Vous jouerez à la prochaine.'))
-      : game.alive || game.phase === 'end' ? null
-      : h('p', { class: 'notice' }, 'Vous êtes hors jeu.');
+    const toggle = () => update({ open: !ui.open });
+    const question = () => (game.myQuestion ? C.questionLine(game.myQuestion, ui.open, toggle) : null);
+    const status = game.phase === 'end' || active || game.isGM ? null
+      : h('p', { class: 'aside' }, game.inGame ? 'Vous êtes hors jeu.' : 'Vous jouerez à la prochaine partie.');
     const waitHost = () => (you.isHost ? null : h('p', { class: 'waiting' }, `En attente de ${host?.name ?? 'l’hôte'}.`));
-    const key = `${game.phase}-${game.questionNumber}-${Boolean(game.candidates)}`;
-    const wrap = (...children) =>
-      C.screen(key,
-        h('header', { class: 'topbar' },
-          h('span', {}, `Partie ${state.code}`),
-          h('span', { class: 'muted' }, game.questionNumber ? `Question ${game.questionNumber}` : you.name)),
+    // wrap(contenu, boutons)
+    const wrap = (content, buttons) =>
+      C.screen(`${game.phase}-${game.questionNumber}-${Boolean(game.candidates)}`,
+        C.gamebar(game.questionNumber ? `Question ${game.questionNumber}` : '', () => update({ menu: true, open: false })),
         status,
-        children,
-        C.errorLine(ui.error),
-        gmPanel(game),
-        manage(),
-        leaveButton());
+        C.stage(content, gmPanel(game)),
+        C.actions(C.errorLine(ui.error), buttons));
 
     if (game.phase === 'writing') {
       return game.isGM
-        ? wrap(
+        ? wrap([
             h('h1', {}, 'À vous d’écrire'),
-            C.questionForm(ui, (questions) => act({ type: 'write', ...questions })))
-        : wrap(h('h1', {}, 'Patience'), h('p', { class: 'lead' }, `${game.gm.name} écrit les questions.`));
+            C.questionForm(ui, (questions) => act({ type: 'write', ...questions }))])
+        : wrap([
+            h('h1', { class: 'huge' }, 'Patience'),
+            h('p', { class: 'lead' }, `${game.gm.name} écrit les questions.`)]);
     }
 
-    if (game.phase === 'designation') {
-      const picked = ui.target ?? game.myDesignation;
-      const target = alive.find((p) => p.id === picked);
-      const sent = game.myDesignation && picked === game.myDesignation;
-      return wrap(
-        card(),
-        active ? null : h('h1', {}, 'Les joueurs désignent'),
-        active
-          ? [h('h2', {}, 'Qui pointez-vous du doigt ?'),
-             C.playerPicker(alive, picked ? [picked] : [], (id) => update({ target: id }), { youId: you.id }),
-             C.button(
-               sent ? `Vous pointez ${target?.name}` : target ? `Pointer ${target.name}` : 'Choisissez une personne',
-               () => act({ type: 'designate', targetId: target.id }),
-               { disabled: !target || sent })]
+    // Choisir quelqu'un, valider, puis attendre les autres : même écran pour pointer et voter.
+    const choose = ({ options, mine, done, verb, sentLabel, onSend, force }) => {
+      const picked = ui.target ?? mine;
+      const target = options.find((p) => p.id === picked);
+      const sent = Boolean(mine) && picked === mine;
+      return {
+        list: active
+          ? C.playerPicker(options, picked ? [picked] : [], (id) => update({ target: id }), { youId: you.id })
           : null,
-        waitingFor(alive, game.designated),
-        you.isHost && game.designated.length
-          ? C.confirmButton(ui, 'reveal', 'Révéler sans attendre', 'Confirmer la révélation', () => act({ type: 'reveal' }), render, 'secondary')
-          : null);
+        buttons: h('div', { class: 'pending' },
+          active && !sent
+            ? C.button(target ? `${verb} ${target.name}` : 'Choisissez une personne', () => onSend(target.id), { disabled: !target })
+            : [sent ? h('p', { class: 'sent' }, `${sentLabel} ${target?.name}.`) : null, waitingFor(alive, done)],
+          you.isHost && done.length && (!active || sent) ? force : null),
+      };
+    };
+
+    if (game.phase === 'designation') {
+      const { list, buttons } = choose({
+        options: alive,
+        mine: game.myDesignation,
+        done: game.designated,
+        verb: 'Pointer',
+        sentLabel: 'Vous pointez',
+        onSend: (targetId) => act({ type: 'designate', targetId }),
+        force: C.confirmButton(ui, 'reveal', 'Révéler sans attendre', 'Confirmer la révélation', () => act({ type: 'reveal' }), render),
+      });
+      return wrap([
+        active ? C.secretCard(game.myQuestion, ui.open, toggle) : h('h1', { class: 'huge' }, 'Ils se désignent'),
+        list], buttons);
     }
 
     if (game.phase === 'debate') {
-      return C.withEffect(wrap(
+      return C.withEffect(wrap([
         h('h1', {}, 'Justifiez-vous'),
         chrono(game.debateEndsAt, game.debateSeconds),
         C.pointingList(game.players, game.designations),
-        card(),
-        you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : waitHost()), 'point');
+        question(),
+      ], you.isHost ? C.button('Passer au vote', () => act({ type: 'startVote' })) : null), 'point');
     }
 
     if (game.phase === 'vote') {
       const revote = Boolean(game.candidates);
-      const options = alive.filter((p) => p.id !== you.id && (!revote || game.candidates.includes(p.id)));
-      const picked = ui.target ?? game.myVote;
-      const target = options.find((p) => p.id === picked);
-      const sent = game.myVote && picked === game.myVote;
-      return C.withEffect(wrap(
-        h('h1', {}, revote ? 'Égalité : on revote' : 'Votez'),
-        revote ? C.ballotList(game.players, game.lastResult?.votes) : null,
-        active
-          ? [C.playerPicker(options, picked ? [picked] : [], (id) => update({ target: id })),
-             C.button(
-               sent ? `Vous votez contre ${target?.name}` : target ? `Voter contre ${target.name}` : 'Choisissez une personne',
-               () => act({ type: 'vote', targetId: target.id }),
-               { disabled: !target || sent })]
-          : null,
-        waitingFor(alive, game.voted),
-        card(),
-        you.isHost && game.voted.length
-          ? C.confirmButton(ui, 'count', 'Dépouiller sans attendre', 'Confirmer le dépouillement', () => act({ type: 'count' }), render, 'secondary')
-          : null), game.timedOut ? 'timeout' : null);
+      const { list, buttons } = choose({
+        options: alive.filter((p) => p.id !== you.id && (!revote || game.candidates.includes(p.id))),
+        mine: game.myVote,
+        done: game.voted,
+        verb: 'Voter contre',
+        sentLabel: 'Vous votez contre',
+        onSend: (targetId) => act({ type: 'vote', targetId }),
+        force: C.confirmButton(ui, 'count', 'Dépouiller sans attendre', 'Confirmer le dépouillement', () => act({ type: 'count' }), render),
+      });
+      return C.withEffect(wrap([
+        h('h1', {}, revote ? 'Égalité, on revote' : active ? 'Qui est l’undercover ?' : 'Ils votent'),
+        list,
+        question(),
+      ], buttons), game.timedOut ? 'timeout' : null);
     }
 
     if (game.phase === 'result') {
-      return wrap(
-        C.resultSummary(game.players, game.lastResult),
-        card(),
+      return wrap([C.resultSummary(game.players, game.lastResult), question()],
         you.isHost
           ? [C.button('Nouvelle question', () => act({ type: 'next', sameQuestion: false })),
              C.button('Garder la même question', () => act({ type: 'next', sameQuestion: true }), { kind: 'secondary' })]
           : waitHost());
     }
 
-    return C.withEffect(wrap(
-      C.endSummary(game),
+    return C.withEffect(wrap(C.endSummary(game),
       you.isHost ? C.button('Nouvelle partie', () => act({ type: 'lobby' })) : waitHost()), C.winEffect(game.winner));
   }
 

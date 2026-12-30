@@ -50,10 +50,11 @@ Les parties en cours sont sauvegardées dans le volume `parties` : on peut redé
 
 ## Pour une grande soirée
 
-- **Serveur toujours éveillé.** L’offre gratuite de Render s’endort après 15 minutes sans activité et perd alors ses parties (son disque est effacé). Pour une soirée, préférez le serveur d’un ami (ci-dessus) ou l’offre payante la plus basse de Render (`plan: starter` dans `render.yaml`, quelques euros par mois, à résilier ensuite).
-- **Rester sur l’offre gratuite.** Ouvrez l’appli cinq minutes avant les invités, et faites-la pinger toutes les 5 minutes (par exemple avec UptimeRobot sur `/healthz`) pour qu’elle ne s’endorme pas.
+- **Serveur d’un ami (ci-dessus)** : le plus sûr, les parties sont sauvegardées dans un volume.
+- **Render gratuit** : l’appli s’endort après 15 minutes sans aucun trafic. Les téléphones connectés à une partie comptent comme du trafic. Ouvrez-la cinq minutes avant les invités. Render peut aussi la redémarrer à tout moment, et la partie en cours est alors perdue.
+- **Render payant** : pas de veille. Pour que les parties survivent à un redémarrage, il faut en plus un disque persistant, par exemple monté sur `/data`, avec la variable `DATA_FILE=/data/rooms.json`.
 - **Vérifier avant les invités.** Ouvrez `/healthz` : il doit répondre `{"ok":true,…}`. Faites une partie d’essai à trois avec des téléphones différents.
-- **Pendant la soirée.** L’hôte peut libérer la place d’un joueur qui a changé de téléphone (« Gérer la partie »). Si l’hôte s’absente plus de 90 secondes, un autre joueur prend sa place.
+- **Pendant la soirée.** L’hôte peut libérer la place d’un joueur qui a changé de téléphone (bouton « Menu »). Si l’hôte s’absente plus de 90 secondes, un autre joueur prend sa place.
 
 ## Lancer sur son ordinateur
 
@@ -100,7 +101,7 @@ F('soft', 'Qui de nous pourrait sauter {a} {b} ?',
 
 - Les parties à plusieurs téléphones disparaissent si le serveur redémarre.
 - Au lancement, seuls les joueurs connectés participent : vérifiez que personne n’est marqué « absent » dans le salon.
-- Un joueur qui a changé de téléphone : l’hôte ouvre « Gérer la partie », libère sa place, puis il rejoint avec le même prénom.
+- Un joueur qui a changé de téléphone : l’hôte ouvre « Menu », libère sa place, puis il rejoint avec le même prénom.
 - Si l’hôte reste absent 90 secondes, un autre joueur prend sa place.
 - Le mode un seul téléphone fonctionne hors ligne après une première visite.
 

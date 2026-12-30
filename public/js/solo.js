@@ -97,15 +97,14 @@ export function createSolo({ render, goHome }) {
         ? h('ul', { class: 'roster' }, data.names.map((p) =>
             h('li', {},
               h('span', {}, p.name),
-              p.id === gm?.id ? h('span', { class: 'tag' }, 'maître du jeu') : null,
               h('button', {
-                type: 'button', class: 'link', 'aria-label': `Retirer ${p.name}`,
+                type: 'button', class: 'remove', 'aria-label': `Retirer ${p.name}`,
                 onclick: () => {
                   data.names = data.names.filter((x) => x.id !== p.id);
                   save();
                   update({ error: null });
                 },
-              }, 'Retirer'))))
+              }, '×'))))
         : null,
       C.settingsPanel({
         settings: data.settings,
@@ -123,27 +122,39 @@ export function createSolo({ render, goHome }) {
           update({ error: null });
         },
       }),
-      C.errorLine(ui.error),
-      C.button('Commencer la partie', () => run(() => {
-        data.game = G.createGame({ players, settings: data.settings, gm, usedFamilies: data.usedFamilies });
-      })));
+      C.actions(
+        C.errorLine(ui.error),
+        C.button('Commencer la partie', () => run(() => {
+          data.game = G.createGame({ players, settings: data.settings, gm, usedFamilies: data.usedFamilies });
+        }))));
+  }
+
+  const openMenu = () => update({ menu: true, open: false });
+  const bar = (game) => C.gamebar(game.questionNumber ? `Question ${game.questionNumber}` : '', openMenu);
+
+  function menu() {
+    return C.screen('menu',
+      C.topbar('Retour', () => update({ menu: false })),
+      C.stage(
+        C.button('Revenir à l’accueil', goHome, { kind: 'secondary' }),
+        C.confirmButton(ui, 'abandon', 'Arrêter la partie', 'Confirmer l’arrêt', quitGame, render, 'secondary')));
   }
 
   // Écran intermédiaire avant tout ce qui est secret.
-  const handOver = (key, name, label, onReady, extra) =>
+  const handOver = (key, name, label, onReady, top, extra) =>
     C.screen(key,
-      C.topbar('Accueil', goHome),
-      h('div', { class: 'center' },
-        h('p', { class: 'phone', 'aria-hidden': 'true' }, '📱'),
-        h('p', { class: 'lead' }, 'Passez le téléphone à'),
-        h('p', { class: 'huge' }, name),
-        C.button(label, onReady),
-        extra));
+      top,
+      C.stage(
+        h('p', { class: 'muted' }, 'Passez le téléphone à'),
+        h('h1', { class: 'huge' }, name)),
+      C.actions(C.button(label, onReady), extra));
 
   function writing(game) {
-    if (!ui.ready) return handOver('gm-pass', game.gm.name, `Je suis ${game.gm.name}`, () => update({ ready: true }));
+    if (!ui.ready) {
+      return handOver('gm-pass', game.gm.name, `Je suis ${game.gm.name}`, () => update({ ready: true }), bar(game));
+    }
     return C.screen('gm-write',
-      C.topbar('Accueil', goHome),
+      bar(game),
       h('h1', {}, 'À vous d’écrire'),
       C.questionForm(ui, (questions) => run(() => G.writeQuestions(game, questions)), ui.error));
   }
@@ -152,59 +163,64 @@ export function createSolo({ render, goHome }) {
   function gmBrief(game) {
     const names = game.players.filter((p) => p.undercover).map((p) => p.name).join(' et ');
     return C.screen('gm-brief',
-      C.topbar('Accueil', goHome),
-      h('div', { class: 'center' },
-        h('p', { class: 'lead' }, 'L’undercover est'),
-        h('p', { class: 'huge accent' }, names),
-        C.button('Cacher et distribuer les questions', () => {
-          data.briefed = game.questionNumber;
-          save();
-          render();
-        })));
+      bar(game),
+      C.stage(
+        h('p', { class: 'muted' }, 'L’undercover est'),
+        h('h1', { class: 'huge accent' }, names)),
+      C.actions(C.button('Cacher et distribuer les questions', () => {
+        data.briefed = game.questionNumber;
+        save();
+        render();
+      })));
   }
 
   function reading(game) {
     const player = G.findPlayer(game, data.readers[0]);
     const key = `read-${game.questionNumber}-${player.id}`;
     if (ui.reading !== player.id) {
-      return handOver(`pass-${key}`, player.name, `Je suis ${player.name}`, () => update({ reading: player.id, open: false }));
+      return handOver(`pass-${key}`, player.name, `Je suis ${player.name}`,
+        () => update({ reading: player.id, open: false }), bar(game));
     }
     return C.screen(key,
-      C.topbar('Accueil', goHome),
-      h('h1', {}, player.name),
-      C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open, seen: true })),
-      C.button(data.readers.length > 1 ? 'Cacher et passer au suivant' : 'Cacher et commencer', () => {
+      bar(game),
+      C.stage(
+        h('h1', {}, player.name),
+        C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open, seen: true }))),
+      C.actions(C.button(data.readers.length > 1 ? 'Cacher et passer au suivant' : 'Cacher et commencer', () => {
         data.readers.shift();
         ui = {};
         save();
         render();
-      }, { disabled: !ui.seen }));
+      }, { disabled: !ui.seen })));
   }
 
   // Revoir sa question sans que les autres la voient.
   function peek(game) {
-    const close = () => update({ peek: null, open: false });
+    const close = () => update({ peek: null, ready: false, open: false });
     if (ui.peek === true) {
       return C.screen('peek-pick',
         C.topbar('Retour', close),
-        h('h1', {}, 'Qui veut revoir sa question ?'),
-        C.playerPicker(G.alivePlayers(game), [], (id) => update({ peek: id, ready: false })));
+        C.stage(
+          h('h1', {}, 'Qui veut revoir sa question ?'),
+          C.playerPicker(G.alivePlayers(game), [], (id) => update({ peek: id, ready: false }))));
     }
     const player = G.findPlayer(game, ui.peek);
     if (!ui.ready) {
-      return handOver('peek-pass', player.name, `Je suis ${player.name}`, () => update({ ready: true, open: false }),
-        C.button('Annuler', close, { kind: 'quiet' }));
+      return handOver('peek-pass', player.name, `Je suis ${player.name}`,
+        () => update({ ready: true, open: false }), C.topbar('Retour', close));
     }
     return C.screen('peek-read',
-      h('h1', {}, player.name),
-      C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open })),
-      C.button('Terminé', () => update({ peek: null, ready: false, open: false })));
+      C.topbar('Retour', close),
+      C.stage(
+        h('h1', {}, player.name),
+        C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open }))),
+      C.actions(C.button('Terminé', close)));
   }
 
-  const abandon = () => C.confirmButton(ui, 'abandon', 'Arrêter la partie', 'Confirmer l’arrêt', quitGame, render);
-  const peekButton = () => C.button('Revoir ma question', () => update({ peek: true }), { kind: 'secondary' });
+  const peekButton = () => C.button('Revoir une question', () => update({ peek: true }), { kind: 'quiet' });
 
   function inGame(game) {
+    if (ui.menu) return menu();
     if (game.phase === 'writing') return writing(game);
     if (ui.peek) return peek(game);
 
@@ -214,21 +230,21 @@ export function createSolo({ render, goHome }) {
         return reading(game);
       }
       return C.screen('point',
-        C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
-        h('h1', {}, 'Pointez du doigt'),
-        h('p', { class: 'big-finger', 'aria-hidden': 'true' }, '👉'),
-        C.button('Lancer le décompte', () => countdown(() => run(() => G.closeDesignation(game)))),
-        peekButton(),
-        abandon());
+        bar(game),
+        C.stage(h('h1', { class: 'huge' }, 'Pointez du doigt')),
+        C.actions(
+          C.button('Lancer le décompte', () => countdown(() => run(() => G.closeDesignation(game)))),
+          peekButton()));
     }
     if (game.phase === 'debate') {
       return C.screen('debate',
-        C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
-        h('h1', {}, 'Justifiez-vous'),
-        chrono(data.debateEndsAt, game.settings.debateSeconds),
-        C.button('Passer au vote', () => run(() => G.startVote(game))),
-        peekButton(),
-        abandon());
+        bar(game),
+        C.stage(
+          h('h1', { class: 'huge' }, 'Justifiez-vous'),
+          chrono(data.debateEndsAt, game.settings.debateSeconds)),
+        C.actions(
+          C.button('Passer au vote', () => run(() => G.startVote(game))),
+          peekButton()));
     }
     if (game.phase === 'vote') {
       const revote = Boolean(game.candidates);
@@ -240,42 +256,44 @@ export function createSolo({ render, goHome }) {
       });
       const chosen = options.find((p) => p.id === selected[0]);
       return C.withEffect(C.screen(`vote-${revote}-${Boolean(ui.tie)}`,
-        C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
-        h('h1', {}, ui.tie ? 'Qui est à égalité ?' : revote ? 'Revote' : 'Votez'),
-        C.playerPicker(options, selected, toggle),
-        C.errorLine(ui.error),
-        ui.tie
-          ? [C.button('Lancer le revote', () => run(() => G.declareTie(game, selected)), { disabled: selected.length < 2 }),
-             C.button('Pas d’égalité', () => update({ tie: false, selected: [] }), { kind: 'secondary' })]
-          : [C.button(chosen ? `Éliminer ${chosen.name}` : 'Choisissez une personne', () => run(() => G.eliminate(game, chosen.id)), { disabled: !chosen }),
-             C.button(revote ? 'Encore une égalité' : 'Égalité', () => {
-               if (revote) run(() => G.declareTie(game, game.candidates));
-               else update({ tie: true, selected: [], quiet: true });
-             }, { kind: 'secondary' })],
-        abandon()), game.timedOut && !ui.quiet ? 'timeout' : null);
+        bar(game),
+        C.stage(
+          h('h1', {}, ui.tie ? 'Qui est à égalité ?' : revote ? 'Revotez' : 'Votez'),
+          C.playerPicker(options, selected, toggle)),
+        C.actions(
+          C.errorLine(ui.error),
+          ui.tie
+            ? [C.button('Lancer le revote', () => run(() => G.declareTie(game, selected)), { disabled: selected.length < 2 }),
+               C.button('Pas d’égalité', () => update({ tie: false, selected: [] }), { kind: 'quiet' })]
+            : [C.button(chosen ? `Éliminer ${chosen.name}` : 'Choisissez une personne', () => run(() => G.eliminate(game, chosen.id)), { disabled: !chosen }),
+               C.button(revote ? 'Encore une égalité' : 'Égalité', () => {
+                 if (revote) run(() => G.declareTie(game, game.candidates));
+                 else update({ tie: true, selected: [], quiet: true });
+               }, { kind: 'quiet' })])), game.timedOut && !ui.quiet ? 'timeout' : null);
     }
     if (game.phase === 'result') {
       return C.screen(`result-${game.questionNumber}-${G.alivePlayers(game).length}`,
-        C.topbar('Accueil', goHome, `Question ${game.questionNumber}`),
-        C.resultSummary(game.players, game.lastResult),
-        C.button('Nouvelle question', () => run(() => G.nextTurn(game, false))),
-        C.button('Garder la même question', () => run(() => G.nextTurn(game, true)), { kind: 'secondary' }),
-        abandon());
+        bar(game),
+        C.stage(C.resultSummary(game.players, game.lastResult)),
+        C.actions(
+          C.button('Nouvelle question', () => run(() => G.nextTurn(game, false))),
+          C.button('Garder la même question', () => run(() => G.nextTurn(game, true)), { kind: 'secondary' })));
     }
     return C.withEffect(C.screen('end',
       C.topbar('Accueil', goHome),
-      C.endSummary(game),
-      C.button('Rejouer avec les mêmes joueurs', () => run(() => {
-        data.briefed = null;
-        data.game = G.createGame({
-          players: game.players.map(({ id, name }) => ({ id, name })),
-          settings: game.settings,
-          gm: game.gm,
-          usedFamilies: data.usedFamilies,
-        });
-        data.readers = data.game.question ? data.game.players.map((p) => p.id) : [];
-      })),
-      C.button('Changer les joueurs ou les réglages', quitGame, { kind: 'secondary' })),
+      C.stage(C.endSummary(game)),
+      C.actions(
+        C.button('Rejouer', () => run(() => {
+          data.briefed = null;
+          data.game = G.createGame({
+            players: game.players.map(({ id, name }) => ({ id, name })),
+            settings: game.settings,
+            gm: game.gm,
+            usedFamilies: data.usedFamilies,
+          });
+          data.readers = data.game.question ? data.game.players.map((p) => p.id) : [];
+        })),
+        C.button('Changer les joueurs ou les réglages', quitGame, { kind: 'quiet' }))),
     C.winEffect(game.winner));
   }
 

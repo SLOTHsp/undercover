@@ -1,4 +1,4 @@
-// Effets de fête : décompte, bandeau et confettis.
+// Effets de fête : décompte, annonces et confettis.
 // Ils flottent au-dessus de l'écran et ne changent rien à la partie.
 
 import { h } from './dom.js';
@@ -46,20 +46,20 @@ export function announce(words, duration = 700, then = null) {
 // Changer d'écran pendant le décompte l'annule, sa suite comprise.
 export const countdown = (then) => announce(['3', '2', '1', 'Pointez\u00a0!'], 700, then);
 
-const COLORS = ['#cbab66', '#ede7da', '#e79aa6', '#7d2e40', '#7fb7b0'];
+// Uniquement les couleurs du jeu.
+const FESTIVE = ['#cbab66', '#ede7da', '#e79aa6'];
+const SHADY = ['#7d2e40', '#e79aa6', '#a3b3bd'];
 
-// Pluie de confettis, ou d'emojis quand on en donne.
-function rain(symbols) {
+function rain(colors) {
   if (calm()) return;
   const layer = addLayer(h('div', { class: 'fx-rain', 'aria-hidden': 'true' }));
-  const count = symbols ? 28 : 90;
-  for (let i = 0; i < count; i++) {
-    const piece = h('span', { class: symbols ? 'fx-emoji' : 'fx-confetti' }, symbols ? symbols[i % symbols.length] : null);
+  for (let i = 0; i < 70; i++) {
+    const piece = h('span', { class: 'fx-confetti' });
     piece.style.left = `${Math.random() * 100}%`;
-    if (!symbols) piece.style.background = COLORS[i % COLORS.length];
+    piece.style.background = colors[i % colors.length];
     layer.append(piece);
     const drift = (Math.random() - 0.5) * 160;
-    const spin = (Math.random() - 0.5) * (symbols ? 120 : 1080);
+    const spin = (Math.random() - 0.5) * 1080;
     piece.animate(
       [
         { transform: 'translate(0, -10vh) rotate(0deg)', opacity: 1 },
@@ -78,9 +78,9 @@ function rain(symbols) {
 
 const EFFECTS = {
   timeout: () => announce(['Temps écoulé\u00a0!'], 1300),
-  point: () => !calm() && announce(['👉 Pointez\u00a0!'], 800),
-  'win-players': () => rain(),
-  'win-undercover': () => rain(['🕵️', '😈', '🤫']),
+  point: () => !calm() && announce(['Pointez\u00a0!'], 800),
+  'win-players': () => rain(FESTIVE),
+  'win-undercover': () => rain(SHADY),
 };
 
 export function playEffect(name) {
