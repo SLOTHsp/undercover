@@ -1,18 +1,27 @@
-# Serveur complet avec HTTPS automatique.
-#   1. Faites pointer un nom de domaine vers le serveur (ports 80 et 443 ouverts).
-#   2. DOMAIN=jeu.exemple.fr docker compose up -d --build
-# Sans domaine (essai local) : docker compose up -d --build undercover, puis http://localhost:3000
+# À côté d'un site déjà en ligne (cas normal) :
+#   docker compose up -d --build
+# L'appli écoute sur 127.0.0.1:3001. Dans le proxy du serveur, envoyez le sous-domaine
+# vers ce port, comme pour l'autre site.
+#
+# Port déjà pris, ou proxy qui tourne lui-même dans Docker : changez l'adresse d'écoute.
+#   LISTEN=127.0.0.1:3005 docker compose up -d --build
+#   LISTEN=0.0.0.0:3001 docker compose up -d --build
+#
+# Serveur vide, sans proxy (il faut les ports 80 et 443 libres) :
+#   DOMAIN=jeu.exemple.fr docker compose --profile https up -d --build
 services:
   undercover:
     build: .
+    image: undercover
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3000:3000"
+      - "${LISTEN:-127.0.0.1:3001}:3000"
     volumes:
-      - parties:/data
+      - parties:/data # parties en cours, gardées d'une mise à jour à l'autre
     stop_grace_period: 10s
 
   caddy:
+    profiles: [https]
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
@@ -20,8 +29,6 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    environment:
-      DOMAIN: ${DOMAIN:-localhost}
     command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to undercover:3000
     volumes:
       - caddy:/data

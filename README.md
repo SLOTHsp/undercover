@@ -22,6 +22,49 @@ Les joueurs gagnent quand tous les infiltrés sont trouvés. Les infiltrés gagn
 - **Un seul téléphone** : on le fait passer pour lire les questions.
 - **Sur mesure** : l’hôte écrit les deux questions, mène la partie et ne joue pas. Les questions du départ servent toute la partie.
 
+## Installer sur un serveur, à côté d’un autre site
+
+C’est le cas de `serveurgoatmatt.com`, qui héberge déjà la Pyramide. L’Undercover s’ajoute à côté, sur son propre port et son propre sous-domaine, sans toucher à l’autre site.
+
+**1. Récupérer le code** (le dépôt est privé : il faut y avoir accès, comme pour la Pyramide)
+
+```sh
+git clone https://github.com/SLOTHsp/undercover.git
+cd undercover
+```
+
+**2. Lancer l’appli**, au choix :
+
+```sh
+# Avec Docker : écoute sur 127.0.0.1:3001
+docker compose up -d --build
+```
+
+```sh
+# Sans Docker, comme la Pyramide (Node.js 20 ou plus récent)
+npm install --omit=dev
+PORT=3001 npm start     # à confier à l’outil qui garde déjà la Pyramide allumée (pm2, systemd…)
+```
+
+Port 3001 déjà pris, ou proxy qui tourne lui-même dans Docker : voir l’option `LISTEN` en haut de `compose.yaml`.
+
+**3. Ajouter le sous-domaine** `undercover.serveurgoatmatt.com` : même réglage DNS et même configuration de proxy que `pyramide.serveurgoatmatt.com`, en changeant seulement le nom et le port (`3001`). Le HTTPS est nécessaire pour le partage du lien et l’écran qui reste allumé.
+
+Les WebSockets sont conseillés mais pas obligatoires : si le proxy ne les laisse pas passer, le jeu fonctionne quand même.
+
+**4. Vérifier** : `https://undercover.serveurgoatmatt.com/healthz` répond `{"ok":true,"rooms":0}`.
+
+**Mettre à jour**, même en pleine partie (les joueurs reprennent leur place tout seuls) :
+
+```sh
+git pull
+docker compose up -d --build     # ou : npm install --omit=dev, puis relancer l’appli
+```
+
+Les parties en cours sont enregistrées dans le volume `parties` avec Docker, sinon dans `data/rooms.json`. Lancez une seule instance.
+
+Sur un serveur vide, sans proxy : `DOMAIN=jeu.exemple.fr docker compose --profile https up -d --build` ajoute Caddy, qui gère le HTTPS tout seul (ports 80 et 443 libres).
+
 ## Mettre en ligne sur Render
 
 1. Sur [render.com](https://render.com), connectez-vous avec GitHub.
@@ -33,28 +76,9 @@ Chaque modification envoyée sur `main` doit relancer un déploiement automatiqu
 
 À savoir avec l’offre gratuite : après 15 minutes sans activité, l’appli se met en veille, et le premier chargement suivant prend environ une minute. Ouvrez-la un peu avant de jouer.
 
-## Installer sur un autre serveur
-
-Avec Docker :
-
-```sh
-git clone https://github.com/SLOTHsp/undercover.git
-cd undercover
-```
-
-`compose.yaml` lance l’appli et Caddy, qui obtient tout seul le certificat HTTPS et laisse passer les WebSockets :
-
-```sh
-DOMAIN=jeu.exemple.fr docker compose up -d --build
-```
-
-Le nom de domaine doit pointer vers le serveur, avec les ports 80 et 443 ouverts. Si le serveur a déjà un proxy (Nginx, Traefik…), lancez seulement l’appli avec `docker compose up -d --build undercover`, et envoyez le domaine vers `127.0.0.1:3000` en laissant passer les WebSockets. Le HTTPS est nécessaire pour le partage du lien, l’écran qui reste allumé et le mode hors ligne.
-
-Les parties en cours sont sauvegardées dans le volume `parties` : on peut redémarrer ou mettre à jour le serveur au milieu d’une partie, les joueurs reprennent leur place tout seuls. Lancez une seule instance.
-
 ## Pour une grande soirée
 
-- **Serveur d’un ami (ci-dessus)** : le plus sûr, les parties sont sauvegardées dans un volume.
+- **Serveur d’un ami** : le plus sûr, les parties survivent à un redémarrage.
 - **Render gratuit** : l’appli s’endort après 15 minutes sans aucun trafic. Les téléphones connectés à une partie comptent comme du trafic. Ouvrez-la cinq minutes avant les invités. Render peut aussi la redémarrer à tout moment, et la partie en cours est alors perdue.
 - **Render payant** : pas de veille. Pour que les parties survivent à un redémarrage, il faut en plus un disque persistant, par exemple monté sur `/data`, avec la variable `DATA_FILE=/data/rooms.json`.
 - **Vérifier avant les invités.** Ouvrez `/healthz` : il doit répondre `{"ok":true,…}`. Faites une partie d’essai à trois avec des téléphones différents.

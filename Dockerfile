@@ -10,5 +10,5 @@ RUN mkdir /data && chown node /data
 VOLUME /data
 USER node
 EXPOSE 3000
-HEALTHCHECK CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
 CMD ["node", "server/index.js"]
