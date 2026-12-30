@@ -300,17 +300,15 @@ export function eliminate(game, targetId, votes = {}) {
 }
 
 // Après un vote : même question ou nouvelle question. L’undercover ne change pas.
+// Sur mesure, les questions écrites au départ servent toute la partie.
 export function nextTurn(game, sameQuestion, rng = Math.random) {
   requirePhase(game, 'result');
-  resetRound(game);
-  if (sameQuestion) {
-    game.phase = 'designation';
-  } else if (game.settings.source === 'custom') {
-    game.question = null;
-    game.phase = 'writing';
-  } else {
-    installQuestion(game, drawQuestion(game, rng));
+  if (!sameQuestion && game.settings.source === 'custom') {
+    fail('Sur mesure, on garde les mêmes questions toute la partie.');
   }
+  resetRound(game);
+  if (sameQuestion) game.phase = 'designation';
+  else installQuestion(game, drawQuestion(game, rng));
 }
 
 // Un joueur quitte la partie en cours.

@@ -8,7 +8,7 @@ Un jeu de soirée pour adultes. Tout le monde reçoit la même question « Qui d
 2. Tout le monde pointe du doigt une personne (soi-même compris), en même temps.
 3. Débat ouvert, sans ordre de parole : chacun explique son propre choix.
 4. On vote contre une personne, qui sort du jeu. En cas d’égalité, on revote entre les ex æquo ; une nouvelle égalité n’élimine personne.
-5. Si l’undercover est toujours là, l’hôte choisit : même question ou nouvelle question. L’undercover ne change pas.
+5. Si l’undercover est toujours là, l’hôte choisit : même question ou nouvelle question. L’undercover ne change pas. Sur mesure, on garde les questions du départ.
 
 Les joueurs gagnent quand tous les undercovers sont trouvés. L’undercover gagne s’il ne reste que deux joueurs. Les questions ne sont révélées qu’à la fin.
 

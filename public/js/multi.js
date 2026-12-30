@@ -411,8 +411,7 @@ export function createMulti({ render, goHome }) {
     if (game.phase === 'result') {
       return wrap([C.resultSummary(game.players, game.lastResult), question()],
         you.isHost
-          ? [C.button('Nouvelle question', () => act({ type: 'next', sameQuestion: false })),
-             C.button('Garder la même question', () => act({ type: 'next', sameQuestion: true }), { kind: 'secondary' })]
+          ? C.nextTurnButtons(game.source, (sameQuestion) => act({ type: 'next', sameQuestion }))
           : waitHost());
     }
 

@@ -275,9 +275,7 @@ export function createSolo({ render, goHome }) {
       return C.screen(`result-${game.questionNumber}-${G.alivePlayers(game).length}`,
         bar(game),
         C.stage(C.resultSummary(game.players, game.lastResult)),
-        C.actions(
-          C.button('Nouvelle question', () => run(() => G.nextTurn(game, false))),
-          C.button('Garder la même question', () => run(() => G.nextTurn(game, true)), { kind: 'secondary' })));
+        C.actions(C.nextTurnButtons(game.settings.source, (same) => run(() => G.nextTurn(game, same)))));
     }
     return C.withEffect(C.screen('end',
       C.topbar('Accueil', goHome),

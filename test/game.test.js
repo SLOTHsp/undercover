@@ -170,7 +170,7 @@ test('égalité : revote entre ex æquo, puis personne n’est éliminé', () =>
   assert.equal(G.alivePlayers(g).length, 4);
 });
 
-test('sur mesure : maître du jeu exclu, undercover conservé', () => {
+test('sur mesure : maître du jeu exclu, questions et undercover conservés', () => {
   const settings = { source: 'custom' };
   assert.throws(() => make(4, settings), G.GameError);
   assert.throws(() => make(4, settings, { gm: { id: 'p0', name: 'x' } }), G.GameError);
@@ -182,8 +182,13 @@ test('sur mesure : maître du jeu exclu, undercover conservé', () => {
   toVote(g);
   G.eliminate(g, civilians(g)[0].id);
   const before = undercovers(g)[0].id;
-  G.nextTurn(g, false);
-  assert.equal(g.phase, 'writing');
+  // Pas de nouvelle question sur mesure : le refus ne change rien à la partie.
+  assert.throws(() => G.nextTurn(g, false), G.GameError);
+  assert.equal(g.phase, 'result');
+  assert.ok(g.lastResult);
+  G.nextTurn(g, true);
+  assert.equal(g.phase, 'designation');
+  assert.deepEqual([g.question.common, g.question.trap], ['A ?', 'B ?']);
   assert.equal(undercovers(g)[0].id, before);
 });
 

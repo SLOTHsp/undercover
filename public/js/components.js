@@ -239,6 +239,13 @@ export function resultSummary(players, lastResult) {
   ];
 }
 
+// La suite après un vote. Seul le catalogue peut donner une nouvelle question.
+export const nextTurnButtons = (source, onNext) =>
+  source === 'custom'
+    ? button('Continuer', () => onNext(true))
+    : [button('Nouvelle question', () => onNext(false)),
+       button('Garder la même question', () => onNext(true), { kind: 'secondary' })];
+
 export function endSummary({ players, winner, history, lastResult }) {
   const undercovers = players.filter((p) => p.undercover).map((p) => p.name);
   const several = undercovers.length > 1;
