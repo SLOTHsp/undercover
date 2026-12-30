@@ -6,6 +6,9 @@ import { FAMILIES } from './questions.js';
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 12;
 export const MIN_PLAYERS_TWO_UNDERCOVERS = 6;
+export const MIN_PLAYERS_WHITE = 5;
+export const MIN_PLAYERS_WHITE_TWO_UNDERCOVERS = 7;
+export const GAME_VERSION = 2; // les parties enregistrées par une version plus ancienne sont ignorées
 export const LEVELS = [
   { id: 'soft', label: 'Soft' },
   { id: 'trash', label: 'Trash' },
@@ -13,8 +16,8 @@ export const LEVELS = [
 ];
 export const NAME_MAX = 16;
 export const QUESTION_MAX = 240;
-// Durée du chrono des justifications, en secondes (0 : pas de chrono).
-export const DEBATE_TIME = { max: 300, step: 15, initial: 120 };
+// Durée du chrono du débat, en secondes. L’hôte le lance, ou non, à chaque tour.
+export const DEBATE_TIME = { min: 15, max: 300, step: 15, initial: 120 };
 
 export function formatDuration(seconds) {
   const minutes = Math.floor(seconds / 60);
@@ -48,6 +51,8 @@ export function defaultSettings() {
     source: 'catalogue',
     levels: ['soft', 'trash', 'adulte'],
     undercovers: 1,
+    white: false, // Mister White : un joueur sans question, qui le sait
+    short: false, // partie courte : les infiltrés gagnent s’ils survivent à quelques votes
     debateSeconds: DEBATE_TIME.initial,
   };
 }
@@ -60,11 +65,30 @@ export function cleanSettings(raw, previous = defaultSettings()) {
     if (levels.length) next.levels = levels;
   }
   if (raw?.undercovers === 1 || raw?.undercovers === 2) next.undercovers = raw.undercovers;
+  if (typeof raw?.white === 'boolean') next.white = raw.white;
+  if (typeof raw?.short === 'boolean') next.short = raw.short;
   const time = raw?.debateSeconds;
-  if (Number.isInteger(time) && time >= 0 && time <= DEBATE_TIME.max && time % DEBATE_TIME.step === 0) {
+  if (Number.isInteger(time) && time >= DEBATE_TIME.min && time <= DEBATE_TIME.max && time % DEBATE_TIME.step === 0) {
     next.debateSeconds = time;
   }
   return next;
+}
+
+export function minPlayers({ undercovers, white }) {
+  if (white) return undercovers === 2 ? MIN_PLAYERS_WHITE_TWO_UNDERCOVERS : MIN_PLAYERS_WHITE;
+  return undercovers === 2 ? MIN_PLAYERS_TWO_UNDERCOVERS : MIN_PLAYERS;
+}
+
+// Nombre de votes d’une partie courte : trois, plus un par infiltré supplémentaire.
+export const shortVotes = ({ undercovers, white }) => 2 + undercovers + (white ? 1 : 0);
+
+// Ce qui empêche de commencer, ou null.
+export function startProblem(settings, count) {
+  if (count > MAX_PLAYERS) return `${MAX_PLAYERS} joueurs maximum.`;
+  const min = minPlayers(settings);
+  if (count >= min) return null;
+  const who = [settings.undercovers === 2 && 'deux undercovers', settings.white && 'Mister White'].filter(Boolean).join(' et ');
+  return `Il faut au moins ${min} joueurs${who ? ` avec ${who}` : ''}.`;
 }
 
 // « de {joueur} » devient « d’Alice » devant une voyelle ou un H.
@@ -116,68 +140,80 @@ export function drawQuestion(game, rng = Math.random) {
   };
 }
 
-function resetRound(game) {
-  game.designations = {};
-  game.votes = {};
-  game.candidates = null;
-  game.lastResult = null;
-}
-
 function installQuestion(game, question) {
   game.question = question;
   game.history.push({ common: question.common, trap: question.trap });
   game.questionNumber += 1;
-  game.phase = 'designation';
+  game.readers = [];
+  startRound(game);
 }
 
+function startRound(game) {
+  game.phase = 'round';
+  game.lastResult = null;
+  game.timedOut = false;
+  game.clockEndsAt = null;
+}
+
+/*
+ * Déroulé : tout se dit à voix haute, l’appli ne garde que l’essentiel.
+ *   writing  l’hôte écrit les questions (sur mesure seulement)
+ *   round    chacun a sa question ; on se désigne puis on débat, avec ou sans chrono
+ *   vote     l’hôte indique qui sort
+ *   guess    Mister White est éliminé : il peut deviner la question
+ *   result   le rôle de la personne sortie est annoncé
+ *   end      les infiltrés et les questions sont révélés
+ */
+
 /**
- * @param players  [{id, name}] : les joueurs (le maître du jeu n’en fait pas partie)
- * @param gm       {id, name} obligatoire pour les questions sur mesure
+ * @param players  [{id, name}] : les joueurs (qui écrit les questions n’en fait pas partie)
+ * @param gm       {id, name} de la personne qui écrit, obligatoire sur mesure
  */
 export function createGame({ players, settings, gm = null, usedFamilies = [] }, rng = Math.random) {
   const clean = cleanSettings(settings);
-  if (players.length < MIN_PLAYERS) fail(`Il faut au moins ${MIN_PLAYERS} joueurs.`);
-  if (players.length > MAX_PLAYERS) fail(`${MAX_PLAYERS} joueurs maximum.`);
-  if (clean.undercovers === 2 && players.length < MIN_PLAYERS_TWO_UNDERCOVERS) {
-    fail(`Deux undercovers : il faut au moins ${MIN_PLAYERS_TWO_UNDERCOVERS} joueurs.`);
-  }
+  const problem = startProblem(clean, players.length);
+  if (problem) fail(problem);
   if (clean.source === 'custom') {
-    if (!gm) fail('Choisissez un maître du jeu.');
-    if (players.some((p) => p.id === gm.id)) fail('Le maître du jeu ne peut pas jouer.');
+    if (!gm) fail('Il faut quelqu’un pour écrire les questions.');
+    if (players.some((p) => p.id === gm.id)) fail('La personne qui écrit les questions ne joue pas.');
   }
 
-  const ids = players.map((p) => p.id);
-  const undercoverIds = new Set();
-  while (undercoverIds.size < clean.undercovers) undercoverIds.add(pick(rng, ids));
+  const drawn = [];
+  while (drawn.length < clean.undercovers + (clean.white ? 1 : 0)) {
+    const { id } = pick(rng, players);
+    if (!drawn.includes(id)) drawn.push(id);
+  }
+  const whiteId = clean.white ? drawn.pop() : null;
+  const roleOf = (id) => (id === whiteId ? 'white' : drawn.includes(id) ? 'undercover' : 'joueur');
 
   const game = {
+    version: GAME_VERSION,
     settings: clean,
-    players: players.map((p) => ({
-      id: p.id,
-      name: p.name,
-      alive: true,
-      undercover: undercoverIds.has(p.id),
-    })),
+    players: players.map(({ id, name }) => ({ id, name, alive: true, role: roleOf(id) })),
     gm: clean.source === 'custom' ? { id: gm.id, name: gm.name } : null,
     usedFamilies: [...usedFamilies],
     question: null,
     questionNumber: 0,
-    debateRound: 0, // augmente à chaque série de justifications : le chrono repart
+    turn: 1, // augmente à chaque tour, même quand la question reste
+    votes: 0, // votes terminés, pour les parties courtes
+    readers: [], // joueurs qui ont ouvert leur question
+    clockEndsAt: null, // fin du chrono, en millisecondes
     timedOut: false, // le vote a commencé parce que le temps était écoulé
+    lastResult: null,
     history: [],
     phase: 'writing',
     winner: null,
   };
-  resetRound(game);
   if (clean.source === 'catalogue') installQuestion(game, drawQuestion(game, rng));
   return game;
 }
 
 export const alivePlayers = (game) => game.players.filter((p) => p.alive);
 export const findPlayer = (game, id) => game.players.find((p) => p.id === id);
+const hiddenPlayers = (game) => alivePlayers(game).filter((p) => p.role !== 'joueur');
 
-function requirePhase(game, phase) {
-  if (game.phase !== phase) fail('Cette action n’est plus possible à ce stade.');
+function requirePhase(game, ...phases) {
+  if (!phases.includes(game.phase)) fail('Cette action n’est plus possible à ce stade.');
 }
 
 function requireAlive(game, id) {
@@ -197,117 +233,104 @@ export function writeQuestions(game, { common, trap }) {
   installQuestion(game, { familyId: null, common: a, trap: b });
 }
 
-export function questionFor(game, playerId) {
+// La carte d’un joueur : sa question, ou son rôle s’il est Mister White.
+// Une personne éliminée garde la dernière question qu’elle a reçue.
+export function cardFor(game, playerId) {
   const player = findPlayer(game, playerId);
   if (!player || !game.question) return null;
-  return player.undercover ? game.question.trap : game.question.common;
+  if (player.role === 'white') return { white: true, question: null };
+  const question = player.kept ?? game.question;
+  return { white: false, question: player.role === 'undercover' ? question.trap : question.common };
 }
 
-// Désigner quelqu’un, soi-même compris.
-export function designate(game, voterId, targetId) {
-  requirePhase(game, 'designation');
-  requireAlive(game, voterId);
-  requireAlive(game, targetId);
-  game.designations[voterId] = targetId;
+export function markRead(game, playerId) {
+  const player = findPlayer(game, playerId);
+  if (player?.alive && game.question && !game.readers.includes(playerId)) game.readers.push(playerId);
 }
 
-export const everyoneDesignated = (game) =>
-  alivePlayers(game).every((p) => game.designations[p.id]);
-
-export function closeDesignation(game) {
-  requirePhase(game, 'designation');
-  game.debateRound += 1;
-  game.phase = 'debate';
+export function startClock(game, now = Date.now(), secondMs = 1000) {
+  requirePhase(game, 'round');
+  if (game.clockEndsAt) return; // déjà lancé
+  game.clockEndsAt = now + game.settings.debateSeconds * secondMs;
 }
 
 export function startVote(game) {
-  requirePhase(game, 'debate');
-  game.votes = {};
-  game.candidates = null;
-  game.lastResult = null;
-  game.timedOut = false;
+  requirePhase(game, 'round');
   game.phase = 'vote';
+  game.clockEndsAt = null;
+  game.timedOut = false;
 }
 
-// Temps de parole écoulé : on passe au vote.
-export function expireDebate(game) {
+// Temps écoulé : on passe au vote.
+export function expireClock(game) {
   startVote(game);
   game.timedOut = true;
 }
 
-export function castVote(game, voterId, targetId) {
-  requirePhase(game, 'vote');
-  requireAlive(game, voterId);
-  requireAlive(game, targetId);
-  if (voterId === targetId) fail('On ne peut pas voter contre soi-même.');
-  if (game.candidates && !game.candidates.includes(targetId)) {
-    fail('Le revote porte uniquement sur les ex æquo.');
-  }
-  game.votes[voterId] = targetId;
-}
-
-export const everyoneVoted = (game) => alivePlayers(game).every((p) => game.votes[p.id]);
-
-// Dépouille les votes saisis dans l’application.
-export function closeVote(game) {
-  requirePhase(game, 'vote');
-  const tally = {};
-  for (const target of Object.values(game.votes)) tally[target] = (tally[target] || 0) + 1;
-  const counts = Object.values(tally);
-  if (!counts.length) fail('Personne n’a encore voté.');
-  const max = Math.max(...counts);
-  const top = Object.keys(tally).filter((id) => tally[id] === max);
-  const votes = { ...game.votes };
-  if (top.length === 1) eliminate(game, top[0], votes);
-  else declareTie(game, top, votes);
-}
-
-// Égalité : un revote entre les ex æquo, puis personne n’est éliminé.
-export function declareTie(game, ids, votes = {}) {
-  requirePhase(game, 'vote');
-  if (game.candidates) {
-    game.lastResult = { eliminatedId: null, wasUndercover: false, votes };
-    game.phase = 'result';
-    return;
-  }
-  const unique = [...new Set(ids)];
-  if (unique.length < 2) fail('Une égalité concerne au moins deux joueurs.');
-  unique.forEach((id) => requireAlive(game, id));
-  game.candidates = unique;
-  game.timedOut = false;
-  game.votes = {};
-  game.lastResult = { tie: unique, votes };
-}
-
+// Les infiltrés gagnent quand il ne reste qu’un joueur normal, ou, en partie
+// courte, quand l’un d’eux a survécu à tous les votes.
 function winnerOf(game) {
-  const alive = alivePlayers(game);
-  const hidden = alive.filter((p) => p.undercover).length;
-  if (!hidden) return 'joueurs';
-  if (alive.length <= 2) return 'undercover';
-  return null;
+  const hidden = hiddenPlayers(game);
+  if (!hidden.length) return 'joueurs';
+  const outnumbered = alivePlayers(game).length - hidden.length <= 1;
+  if (!outnumbered && !(game.settings.short && votesLeft(game) === 0)) return null;
+  const roles = new Set(hidden.map((p) => p.role));
+  return roles.size === 2 ? 'infiltres' : roles.has('white') ? 'white' : 'undercover';
 }
 
-export function eliminate(game, targetId, votes = {}) {
-  requirePhase(game, 'vote');
-  const target = requireAlive(game, targetId);
-  if (game.candidates && !game.candidates.includes(targetId)) {
-    fail('Le revote porte uniquement sur les ex æquo.');
-  }
-  target.alive = false;
-  game.lastResult = { eliminatedId: targetId, wasUndercover: target.undercover, votes };
+export const votesLeft = (game) =>
+  game.settings.short ? Math.max(0, shortVotes(game.settings) - game.votes) : null;
+
+// Ce qu’il reste à trouver, annoncé après chaque vote.
+export const remaining = (game) => ({
+  undercovers: hiddenPlayers(game).filter((p) => p.role === 'undercover').length,
+  white: hiddenPlayers(game).some((p) => p.role === 'white'),
+});
+
+function settle(game) {
   game.winner = winnerOf(game);
   game.phase = game.winner ? 'end' : 'result';
 }
 
-// Après un vote : même question ou nouvelle question. L’undercover ne change pas.
+// L’hôte indique qui sort. Sans personne (égalité, hésitation), le tour compte quand même.
+export function eliminate(game, targetId = null) {
+  requirePhase(game, 'vote');
+  if (targetId === null) {
+    game.votes += 1;
+    game.lastResult = { eliminatedId: null, role: null };
+    settle(game);
+    return;
+  }
+  const target = requireAlive(game, targetId);
+  game.votes += 1;
+  leaveTable(game, target);
+  game.lastResult = { eliminatedId: target.id, role: target.role };
+  if (target.role === 'white') game.phase = 'guess';
+  else settle(game);
+}
+
+function leaveTable(game, player) {
+  player.alive = false;
+  player.kept = game.question;
+}
+
+// Mister White a proposé une question à voix haute : la table a jugé.
+export function judgeGuess(game, found) {
+  requirePhase(game, 'guess');
+  if (!found) return settle(game);
+  game.winner = 'white';
+  game.phase = 'end';
+}
+
+// Après un vote : même question ou nouvelle question. Les rôles ne changent pas.
 // Sur mesure, les questions écrites au départ servent toute la partie.
 export function nextTurn(game, sameQuestion, rng = Math.random) {
   requirePhase(game, 'result');
   if (!sameQuestion && game.settings.source === 'custom') {
     fail('Sur mesure, on garde les mêmes questions toute la partie.');
   }
-  resetRound(game);
-  if (sameQuestion) game.phase = 'designation';
+  game.turn += 1;
+  if (sameQuestion) startRound(game);
   else installQuestion(game, drawQuestion(game, rng));
 }
 
@@ -315,16 +338,12 @@ export function nextTurn(game, sameQuestion, rng = Math.random) {
 export function removePlayer(game, id) {
   if (game.phase === 'end') fail('La partie est terminée.');
   const player = requireAlive(game, id);
-  player.alive = false;
-  delete game.designations[id];
-  delete game.votes[id];
-  for (const map of [game.designations, game.votes]) {
-    for (const [voter, target] of Object.entries(map)) if (target === id) delete map[voter];
-  }
-  if (game.candidates) {
-    game.candidates = game.candidates.filter((c) => c !== id);
-    if (game.candidates.length < 2) game.candidates = null;
-  }
-  game.winner = winnerOf(game);
-  if (game.winner) game.phase = 'end';
+  leaveTable(game, player);
+  game.readers = game.readers.filter((reader) => reader !== id);
+  const winner = winnerOf(game);
+  // Pendant que Mister White devine, on attend sa réponse avant de conclure.
+  if (!winner || game.phase === 'guess') return;
+  game.winner = winner;
+  game.phase = 'end';
+  game.clockEndsAt = null;
 }

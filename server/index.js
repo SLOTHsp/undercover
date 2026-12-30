@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
-import { GameError, expireDebate } from '../public/shared/game.js';
+import { GameError, expireClock } from '../public/shared/game.js';
 import { Rooms, applyAction, passHost, viewFor } from './rooms.js';
 import { loadRooms, saveRooms } from './persist.js';
 
@@ -47,34 +47,55 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
   const http = createServer(app);
   const io = new Server(http, { maxHttpBufferSize: 10_000 });
   const hostTimers = new Map();
+  const clocks = new Map(); // code → { endsAt, game, timer }
 
-  const clocks = new Map();
-
-  // Lance, garde ou arrête le chrono selon l'étape de la partie.
+  // Garde un minuteur calé sur la fin du chrono de la partie.
   const syncClock = (room) => {
     const { game, code } = room;
-    const running = rooms.map.get(code) === room && game?.phase === 'debate' && game.settings.debateSeconds;
-    if (running && room.clock?.game === game && room.clock.round === game.debateRound) return;
-    clearTimeout(clocks.get(code));
+    const endsAt = rooms.map.get(code) === room && game?.phase === 'round' ? game.clockEndsAt : null;
+    const current = clocks.get(code);
+    if (current && current.game === game && current.endsAt === endsAt) return;
+    clearTimeout(current?.timer);
     clocks.delete(code);
-    room.clock = null;
-    if (!running) return;
-    const duration = room.resumeLeft ?? game.settings.debateSeconds * secondMs;
-    room.resumeLeft = null;
-    const clock = { game, round: game.debateRound, endsAt: Date.now() + duration };
-    room.clock = clock;
+    if (!endsAt) return;
     const timer = setTimeout(() => {
-      if (rooms.map.get(code) !== room || room.clock !== clock) return;
-      if (room.game !== game || game.phase !== 'debate') return;
-      expireDebate(game);
+      clocks.delete(code);
+      if (rooms.map.get(code) !== room || room.game !== game) return;
+      if (game.phase !== 'round' || game.clockEndsAt !== endsAt) return;
+      expireClock(game);
       broadcast(room);
-    }, duration);
+    }, Math.max(0, endsAt - Date.now()));
     timer.unref?.();
-    clocks.set(code, timer);
+    clocks.set(code, { endsAt, game, timer });
+  };
+
+  // Si l’hôte ne revient pas à temps, un autre joueur prend le relais.
+  const watchHost = (room) => {
+    const { code } = room;
+    const here = (p) => p?.connections > 0;
+    const away = rooms.map.get(code) === room && !here(room.players.find((p) => p.id === room.hostId));
+    if (!away) {
+      clearTimeout(hostTimers.get(code));
+      hostTimers.delete(code);
+      return;
+    }
+    // Sans personne pour prendre le relais, on attend la prochaine arrivée.
+    if (hostTimers.has(code) || !room.players.some(here)) return;
+    const timer = setTimeout(() => {
+      hostTimers.delete(code);
+      if (rooms.map.get(code) !== room || here(room.players.find((p) => p.id === room.hostId))) return;
+      if (room.players.some(here)) {
+        passHost(room);
+        broadcast(room);
+      }
+    }, hostGraceMs);
+    timer.unref?.();
+    hostTimers.set(code, timer);
   };
 
   const broadcast = (room) => {
     syncClock(room);
+    watchHost(room);
     scheduleSave();
     for (const socket of io.sockets.sockets.values()) {
       const { code, playerId } = socket.data;
@@ -97,20 +118,6 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
     if (!player) return;
     player.connections = Math.max(0, player.connections - 1);
     room.lastActivity = Date.now();
-    // Si l’hôte ne revient pas, un autre joueur prend le relais.
-    if (!player.connections && room.hostId === player.id) {
-      clearTimeout(hostTimers.get(code));
-      const timer = setTimeout(() => {
-        hostTimers.delete(code);
-        const host = room.players.find((p) => p.id === room.hostId);
-        if (rooms.map.has(code) && !host?.connections && room.players.some((p) => p.connections)) {
-          passHost(room);
-          broadcast(room);
-        }
-      }, hostGraceMs);
-      timer.unref?.();
-      hostTimers.set(code, timer);
-    }
     broadcast(room);
   };
 
@@ -150,15 +157,15 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
       const { room, player } = rooms.join(code, name);
       return attach(socket, room, player);
     });
-    handle('resume', ({ code, token }) => {
-      const { room, player } = rooms.resume(code, token);
+    handle('resume', ({ code, token, soft }) => {
+      const { room, player } = rooms.resume(code, token, soft === true);
       return attach(socket, room, player);
     });
     handle('action', (action) => {
       const room = socket.data.code && rooms.get(socket.data.code);
       const player = room?.players.find((p) => p.id === socket.data.playerId);
       if (!player) throw new GameError('Vous n’êtes plus dans la partie.');
-      applyAction(rooms, room, player, action);
+      applyAction(rooms, room, player, action, { secondMs });
       broadcast(room);
       return {};
     });
@@ -197,7 +204,7 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
             saveNow();
             clearInterval(sweeper);
             hostTimers.forEach(clearTimeout);
-            clocks.forEach(clearTimeout);
+            clocks.forEach(({ timer }) => clearTimeout(timer));
             io.close(() => done());
           }),
       });

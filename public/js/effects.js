@@ -1,4 +1,4 @@
-// Effets de fête : décompte, annonces et confettis.
+// Effets : fin du chrono et confettis de fin de partie.
 // Ils flottent au-dessus de l'écran et ne changent rien à la partie.
 
 import { h } from './dom.js';
@@ -26,25 +26,42 @@ function addLayer(layer) {
   return layer;
 }
 
-// Affiche les mots un par un en grand. Un appui ferme le tout, sauf quand une
-// suite est prévue (« then ») : un appui involontaire ne doit pas l'annuler.
-export function announce(words, duration = 700, then = null) {
+// Affiche un message en grand. Un appui le ferme.
+function announce(words, duration) {
   clearEffects();
-  const layer = addLayer(h('div', { class: 'fx-overlay', role: 'status', onclick: then ? null : clearEffects }));
-  words.forEach((word, i) => {
-    timers.push(setTimeout(() => {
-      layer.replaceChildren(h('span', { class: word.length > 2 ? 'fx-word' : 'fx-number' }, word));
-      vibrate(i === words.length - 1 ? 120 : 30);
-    }, i * duration));
-  });
-  timers.push(setTimeout(() => {
-    clearEffects();
-    then?.();
-  }, words.length * duration + 250));
+  addLayer(h('div', { class: 'fx-overlay', role: 'status', onclick: clearEffects }, h('span', { class: 'fx-word' }, words)));
+  vibrate(200);
+  timers.push(setTimeout(clearEffects, duration));
 }
 
-// Changer d'écran pendant le décompte l'annule, sa suite comprise.
-export const countdown = (then) => announce(['3', '2', '1', 'Pointez\u00a0!'], 700, then);
+// Le son doit être préparé pendant un appui, sinon le navigateur le bloque.
+let audio = null;
+export function prepareSound() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch {
+    audio = null; // pas de son sur cet appareil
+  }
+}
+
+// Trois notes de clochette.
+function chime() {
+  if (audio?.state !== 'running') return; // jamais touché depuis le chargement : silence
+  [880, 1174.7, 1760].forEach((frequency, i) => {
+    const start = audio.currentTime + i * 0.22;
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    tone.type = 'triangle';
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0.0001, start);
+    volume.gain.exponentialRampToValueAtTime(0.6, start + 0.015);
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(start);
+    tone.stop(start + 1);
+  });
+}
 
 // Uniquement les couleurs du jeu.
 const FESTIVE = ['#cbab66', '#ede7da', '#e79aa6'];
@@ -76,11 +93,17 @@ function rain(colors) {
   timers.push(setTimeout(clearEffects, 5200));
 }
 
+const timeout = () => announce('Temps écoulé\u00a0!', 1800);
+
 const EFFECTS = {
-  timeout: () => announce(['Temps écoulé\u00a0!'], 1300),
-  point: () => !calm() && announce(['Pointez\u00a0!'], 800),
+  timeout,
+  // Sur le téléphone de l’hôte, avec le son.
+  'timeout-host': () => {
+    timeout();
+    chime();
+  },
   'win-players': () => rain(FESTIVE),
-  'win-undercover': () => rain(SHADY),
+  'win-hidden': () => rain(SHADY),
 };
 
 export function playEffect(name) {

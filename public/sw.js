@@ -1,5 +1,5 @@
 // Réseau d’abord, copie locale en secours : le mode un téléphone marche hors ligne.
-const CACHE = 'undercover-v11';
+const CACHE = 'undercover-v12';
 const FILES = [
   './', 'index.html', 'styles.css', 'fonts.css', 'manifest.webmanifest', 'icons/icon.svg',
   'js/app.js', 'js/dom.js', 'js/components.js', 'js/solo.js', 'js/multi.js', 'js/effects.js', 'js/timer.js', 'js/awake.js',

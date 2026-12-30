@@ -53,6 +53,15 @@ function morph(from, to) {
 }
 
 let currentKey = null;
+let settling = null;
+
+// Un nouvel écran ignore les appuis un court instant : le bouton suivant apparaît
+// souvent au même endroit, et un double appui sauterait une étape.
+function settle() {
+  document.body.classList.add('settling');
+  clearTimeout(settling);
+  settling = setTimeout(() => document.body.classList.remove('settling'), 350);
+}
 
 export function mount(root, screen, onEnter) {
   const key = screen.dataset.key;
@@ -62,6 +71,7 @@ export function mount(root, screen, onEnter) {
   if (key !== currentKey) {
     currentKey = key;
     window.scrollTo(0, 0);
+    settle();
     onEnter?.(effect);
   }
 }

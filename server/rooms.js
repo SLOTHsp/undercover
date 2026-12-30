@@ -33,7 +33,6 @@ export class Rooms {
       players: [],
       hostId: null,
       settings: G.defaultSettings(),
-      gmId: null,
       game: null,
       usedFamilies: [],
       notice: null,
@@ -70,10 +69,12 @@ export class Rooms {
     return { room, player };
   }
 
-  resume(code, token) {
+  // « soft » : retour automatique, qui ne dérange pas un autre onglet déjà ouvert.
+  resume(code, token, soft = false) {
     const room = this.get(code) || fail('Cette partie n’existe plus.');
     const player =
       room.players.find((p) => p.token === token) || fail('Votre place n’est plus réservée dans cette partie.');
+    if (soft && player.connections) fail('Votre place est déjà ouverte ailleurs.');
     player.freed = false;
     return { room, player };
   }
@@ -82,17 +83,15 @@ export class Rooms {
   remove(room, playerId) {
     const index = room.players.findIndex((p) => p.id === playerId);
     if (index < 0) return;
-    if (room.game && room.game.phase !== 'end') {
-      if (room.game.gm?.id === playerId) {
+    if (room.game && room.game.phase !== 'end' && G.findPlayer(room.game, playerId)?.alive) {
+      G.removePlayer(room.game, playerId);
+      // Partie finie avant même la première question : rien à révéler.
+      if (room.game.phase === 'end' && !room.game.question) {
         room.game = null;
-        room.notice = 'Le maître du jeu est parti : retour au salon.';
-      } else if (G.findPlayer(room.game, playerId)?.alive) {
-        G.removePlayer(room.game, playerId);
-        advance(room);
+        room.notice = 'Un joueur est parti : retour au salon.';
       }
     }
     room.players.splice(index, 1);
-    if (room.gmId === playerId) room.gmId = null;
     if (!room.players.length) this.map.delete(room.code);
     else if (room.hostId === playerId) passHost(room);
   }
@@ -109,41 +108,41 @@ export class Rooms {
 const newToken = () => randomBytes(18).toString('base64url');
 const newPlayer = (name) => ({ id: randomUUID(), token: newToken(), name, connections: 0, freed: false });
 
-export function passHost(room) {
-  const next =
-    room.players.find((p) => p.id !== room.hostId && p.connections) ||
-    room.players.find((p) => p.id !== room.hostId);
-  if (next) room.hostId = next.id;
+// Donne le rôle d’hôte à la personne choisie, sinon au premier joueur connecté.
+export function passHost(room, playerId = null) {
+  const others = room.players.filter((p) => p.id !== room.hostId);
+  const next = playerId ? others.find((p) => p.id === playerId) : others.find((p) => p.connections) ?? others[0];
+  if (!next) return;
+  room.hostId = next.id;
+  // Seule la personne qui écrit peut finir d’écrire : sans elle, retour au salon.
+  if (room.game?.phase === 'writing') {
+    room.game = null;
+    room.notice = 'L’hôte a changé : retour au salon.';
+  }
 }
 
-// Passe automatiquement à l’étape suivante quand tout le monde a répondu.
-function advance(room) {
-  const game = room.game;
-  if (!game) return;
-  if (game.phase === 'designation' && G.everyoneDesignated(game)) G.closeDesignation(game);
-  else if (game.phase === 'vote' && G.everyoneVoted(game)) G.closeVote(game);
-}
+const HOST_ONLY = new Set([
+  'settings', 'start', 'write', 'startClock', 'startVote', 'eliminate', 'guess', 'next', 'lobby', 'kick', 'free', 'passHost',
+]);
 
-const HOST_ONLY = new Set(['settings', 'start', 'reveal', 'startVote', 'count', 'next', 'lobby', 'kick', 'free']);
-
-export function applyAction(rooms, room, player, action) {
+// Les joueurs ne font que lire leur question ; l’hôte mène la partie.
+export function applyAction(rooms, room, player, action, { secondMs = 1000 } = {}) {
   const type = String(action?.type ?? '');
   if (HOST_ONLY.has(type) && player.id !== room.hostId) fail('Seul l’hôte peut faire ça.');
   const game = () => room.game || fail('La partie n’a pas encore commencé.');
 
   switch (type) {
-    case 'settings': {
+    case 'read':
+      G.markRead(game(), player.id);
+      break;
+    case 'settings':
       if (room.game) fail('Les réglages se changent dans le salon.');
       room.settings = G.cleanSettings(action.settings, room.settings);
-      if ('gmId' in action) {
-        room.gmId = room.players.some((p) => p.id === action.gmId) ? action.gmId : null;
-      }
       break;
-    }
     case 'start': {
       if (room.game) fail('La partie a déjà commencé.');
-      const custom = room.settings.source === 'custom';
-      const gm = custom ? room.players.find((p) => p.id === room.gmId && p.connections) : null;
+      // Sur mesure, l’hôte écrit les questions et ne joue pas.
+      const gm = room.settings.source === 'custom' ? player : null;
       const players = room.players.filter((p) => p.connections && p.id !== gm?.id);
       room.game = G.createGame({
         players: players.map(({ id, name }) => ({ id, name })),
@@ -155,26 +154,19 @@ export function applyAction(rooms, room, player, action) {
       break;
     }
     case 'write':
-      if (game().gm?.id !== player.id) fail('Seul le maître du jeu écrit les questions.');
       G.writeQuestions(game(), action);
       break;
-    case 'designate':
-      G.designate(game(), player.id, action.targetId);
-      advance(room);
-      break;
-    case 'reveal':
-      if (!Object.keys(game().designations).length) fail('Personne n’a encore désigné quelqu’un.');
-      G.closeDesignation(game());
+    case 'startClock':
+      G.startClock(game(), Date.now(), secondMs);
       break;
     case 'startVote':
       G.startVote(game());
       break;
-    case 'vote':
-      G.castVote(game(), player.id, action.targetId);
-      advance(room);
+    case 'eliminate':
+      G.eliminate(game(), action.targetId ?? null);
       break;
-    case 'count':
-      G.closeVote(game());
+    case 'guess':
+      G.judgeGuess(game(), action.found === true);
       break;
     case 'next':
       G.nextTurn(game(), Boolean(action.sameQuestion));
@@ -194,6 +186,12 @@ export function applyAction(rooms, room, player, action) {
       target.freed = true;
       break;
     }
+    case 'passHost': {
+      const target = room.players.find((p) => p.id === action.playerId);
+      if (!target?.connections) fail('Ce joueur n’est pas connecté.');
+      passHost(room, target.id);
+      break;
+    }
     default:
       fail('Action inconnue.');
   }
@@ -208,7 +206,6 @@ export function viewFor(room, player) {
     notice: room.notice,
     you: { id: player.id, name: player.name, isHost: player.id === room.hostId },
     settings: room.settings,
-    gmId: room.gmId,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -224,12 +221,13 @@ export function viewFor(room, player) {
   const me = G.findPlayer(game, player.id);
   const isGM = game.gm?.id === player.id;
   const over = game.phase === 'end';
-  const revealed = ['debate', 'vote', 'result', 'end'].includes(game.phase);
+  const alive = G.alivePlayers(game);
 
   view.game = {
     phase: game.phase,
     source: game.settings.source,
     questionNumber: game.questionNumber,
+    turn: game.turn,
     gm: game.gm,
     isGM,
     inGame: Boolean(me),
@@ -238,21 +236,18 @@ export function viewFor(room, player) {
       id: p.id,
       name: p.name,
       alive: p.alive,
-      ...(over || isGM ? { undercover: p.undercover } : {}),
+      ...(over || isGM ? { role: p.role } : {}),
     })),
-    myQuestion: me ? G.questionFor(game, player.id) : null,
+    card: me ? G.cardFor(game, player.id) : null,
     gmQuestion: isGM && game.question ? { common: game.question.common, trap: game.question.trap } : null,
-    designated: Object.keys(game.designations),
-    designations: revealed ? game.designations : null,
-    myDesignation: game.designations[player.id] ?? null,
-    voted: Object.keys(game.votes),
-    timedOut: game.timedOut,
+    // Combien ont lu : utile à l’hôte, sans dire qui.
+    read: view.you.isHost ? alive.filter((p) => game.readers.includes(p.id)).length : null,
+    clockLeft: game.clockEndsAt ? Math.max(0, game.clockEndsAt - Date.now()) : null,
     debateSeconds: game.settings.debateSeconds,
-    debateLeft:
-      game.phase === 'debate' && room.clock ? Math.max(0, room.clock.endsAt - Date.now()) : null,
-    myVote: game.votes[player.id] ?? null,
-    candidates: game.candidates,
+    timedOut: game.timedOut,
     lastResult: game.lastResult,
+    remaining: ['result', 'guess'].includes(game.phase) ? G.remaining(game) : null,
+    votesLeft: G.votesLeft(game),
     winner: game.winner,
     history: over ? game.history : null,
   };

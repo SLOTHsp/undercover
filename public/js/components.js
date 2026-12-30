@@ -1,7 +1,7 @@
 // Éléments communs aux deux modes de jeu.
 
 import { h } from './dom.js';
-import { LEVELS, MIN_PLAYERS_TWO_UNDERCOVERS, DEBATE_TIME, formatDuration } from '../shared/game.js';
+import { LEVELS, DEBATE_TIME, formatDuration, minPlayers, shortVotes } from '../shared/game.js';
 
 export const screen = (key, ...children) => h('main', { class: 'screen', 'data-key': key }, ...children);
 
@@ -11,7 +11,7 @@ export const withEffect = (element, effect) => {
   return element;
 };
 
-export const winEffect = (winner) => (winner === 'joueurs' ? 'win-players' : 'win-undercover');
+export const winEffect = (winner) => (winner === 'joueurs' ? 'win-players' : 'win-hidden');
 
 export const button = (label, onclick, { kind = 'primary', disabled = false, key, name } = {}) =>
   h('button', { type: 'button', class: `btn btn-${kind}`, onclick, disabled, 'data-key': key, 'aria-label': name }, label);
@@ -59,8 +59,20 @@ export function confirmButton(ui, id, label, confirmLabel, action, render, kind 
   }, { kind: armed ? `${kind} btn-danger` : kind, key: id, name: armed ? null : name });
 }
 
+// Contenu d’une carte : une question, le rôle de Mister White, ou les notes de qui a écrit.
+function cardContent(card) {
+  if (card.notes) {
+    return card.notes.map(([label, text]) =>
+      h('span', { class: 'card-note' }, h('span', { class: 'card-label' }, label), h('span', { class: 'card-text' }, text)));
+  }
+  return card.white
+    ? [h('span', { class: 'card-question' }, 'Vous êtes Mister White'), h('span', {}, 'Vous n’avez pas de question. Bluffez.')]
+    : h('span', { class: 'card-question' }, card.question);
+}
+
 // La carte secrète : fermée par défaut, un appui l’ouvre ou la referme.
-export function secretCard(question, open, onToggle) {
+// Fermée, elle est identique pour tout le monde.
+export function secretCard(card, open, onToggle) {
   return h('button', {
     type: 'button',
     class: open ? 'card card-open' : 'card card-closed',
@@ -69,15 +81,15 @@ export function secretCard(question, open, onToggle) {
     onclick: onToggle,
   },
     open
-      ? h('span', { class: 'card-question' }, question)
+      ? cardContent(card)
       : [h('span', { class: 'seal', 'aria-hidden': 'true' }, 'U'), h('span', { class: 'muted' }, 'Toucher pour lire')]);
 }
 
-// Après la désignation, la question reste à un appui, sans occuper l'écran.
-export function questionLine(question, open, onToggle) {
-  return h('button', { type: 'button', class: 'question-line', 'aria-expanded': String(open), onclick: onToggle },
-    open ? h('span', { class: 'question-text' }, question) : 'Revoir ma question');
-}
+// Sur les autres écrans, la carte reste à un appui.
+export const cardLine = (card, open, onToggle) =>
+  open
+    ? secretCard(card, true, onToggle)
+    : button(card.notes ? 'Revoir les questions' : 'Revoir ma question', onToggle, { kind: 'quiet' });
 
 // Liste de joueurs à choisir (un seul, ou plusieurs pour une égalité).
 export function playerPicker(players, selected, onPick, { youId } = {}) {
@@ -109,11 +121,11 @@ function choices(label, options, isOn, onPick, disabled, inline = false) {
         }, o.label))));
 }
 
-function stepper(label, value, { max, step }, format, onChange) {
+function stepper(label, value, { min, max, step }, format, onChange) {
   const arrow = (text, name, next) =>
     h('button', {
       type: 'button', class: 'step', 'aria-label': name,
-      disabled: next < 0 || next > max,
+      disabled: next < min || next > max,
       onclick: () => onChange(next),
     }, text);
   return h('fieldset', { class: 'field field-row' },
@@ -124,46 +136,50 @@ function stepper(label, value, { max, step }, format, onChange) {
       arrow('+', 'Plus de temps', value + step)));
 }
 
-const timeLabel = (seconds) => (seconds ? formatDuration(seconds) : 'Aucun');
-
-export function settingsPanel({ settings, playerCount, onChange, gmOptions, gmId, onGm }) {
-  const twoAllowed = playerCount >= MIN_PLAYERS_TWO_UNDERCOVERS;
+export function settingsPanel({ settings, playerCount, onChange }) {
+  const set = (changes) => onChange({ ...settings, ...changes });
+  // Une option déjà choisie reste cliquable pour pouvoir l’enlever.
+  const locked = (changes) => playerCount < minPlayers({ ...settings, ...changes });
   return h('section', { class: 'settings' },
     choices('Questions', [
       { value: 'catalogue', label: 'Catalogue' },
       { value: 'custom', label: 'Sur mesure' },
-    ], (v) => v === settings.source, (source) => onChange({ ...settings, source })),
+    ], (v) => v === settings.source, (source) => set({ source })),
     settings.source === 'custom'
-      ? h('label', { class: 'field', 'data-key': 'gm' },
-          h('span', {}, 'Maître du jeu'),
-          h('select', { value: gmId ?? '', onchange: (e) => onGm(e.target.value || null) },
-            h('option', { value: '' }, 'Choisir une personne'),
-            gmOptions.map((p) => h('option', { value: p.id, selected: p.id === gmId }, p.name))))
+      ? h('p', { class: 'muted', 'data-key': 'custom' }, 'Vous écrivez les deux questions et vous ne jouez pas.')
       : choices('Niveaux', LEVELS.map((l) => ({ value: l.id, label: l.label })),
           (id) => settings.levels.includes(id),
           (id) => {
             const levels = settings.levels.includes(id)
               ? settings.levels.filter((x) => x !== id)
               : [...settings.levels, id];
-            if (levels.length) onChange({ ...settings, levels });
+            if (levels.length) set({ levels });
           }),
     choices('Undercovers', [
       { value: 1, label: '1', name: 'Un undercover' },
-      { value: 2, label: '2', name: 'Deux undercovers', disabled: !twoAllowed && settings.undercovers !== 2 },
-    ], (v) => v === settings.undercovers, (undercovers) => onChange({ ...settings, undercovers }), false, true),
-    stepper('Chrono', settings.debateSeconds, DEBATE_TIME, timeLabel,
-      (debateSeconds) => onChange({ ...settings, debateSeconds })));
+      { value: 2, label: '2', name: 'Deux undercovers', disabled: settings.undercovers !== 2 && locked({ undercovers: 2 }) },
+    ], (v) => v === settings.undercovers, (undercovers) => set({ undercovers }), false, true),
+    choices('Mister White', [
+      { value: false, label: 'Non', name: 'Sans Mister White' },
+      { value: true, label: 'Oui', name: 'Avec Mister White', disabled: !settings.white && locked({ white: true }) },
+    ], (v) => v === settings.white, (white) => set({ white }), false, true),
+    choices('Fin de partie', [
+      { value: false, label: 'Jusqu’au bout' },
+      { value: true, label: `En ${shortVotes(settings)} votes` },
+    ], (v) => v === settings.short, (short) => set({ short })),
+    stepper('Chrono', settings.debateSeconds, DEBATE_TIME, formatDuration, (debateSeconds) => set({ debateSeconds })));
 }
 
 // Les invités lisent les réglages de l'hôte sans pouvoir les toucher.
-export function settingsSummary({ settings, gmName }) {
+export function settingsSummary(settings) {
   const row = (label, value) => h('div', {}, h('dt', {}, label), h('dd', {}, value));
   return h('dl', { class: 'summary' },
-    settings.source === 'custom'
-      ? [row('Questions', 'Sur mesure'), row('Maître du jeu', gmName ?? 'À choisir')]
-      : row('Questions', LEVELS.filter((l) => settings.levels.includes(l.id)).map((l) => l.label).join(', ')),
+    row('Questions', settings.source === 'custom'
+      ? 'Sur mesure'
+      : LEVELS.filter((l) => settings.levels.includes(l.id)).map((l) => l.label).join(', ')),
     row('Undercovers', settings.undercovers),
-    row('Chrono', timeLabel(settings.debateSeconds)));
+    row('Mister White', settings.white ? 'Oui' : 'Non'),
+    row('Fin de partie', settings.short ? `En ${shortVotes(settings)} votes` : 'Jusqu’au bout'));
 }
 
 export function questionForm(ui, onSubmit, error) {
@@ -188,54 +204,55 @@ export function questionForm(ui, onSubmit, error) {
 }
 
 const nameOf = (players, id) => players.find((p) => p.id === id)?.name ?? '?';
+const joined = (parts) => parts.filter(Boolean).join(' et ');
 
-// Les votes, regroupés par personne visée.
-export function ballotList(players, ballots) {
-  const groups = new Map();
-  for (const [voter, target] of Object.entries(ballots || {})) {
-    if (!groups.has(target)) groups.set(target, []);
-    groups.get(target).push(nameOf(players, voter));
-  }
-  const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
-  if (!sorted.length) return null;
-  return h('ul', { class: 'ballots' },
-    sorted.map(([target, voters]) =>
-      h('li', {},
-        h('div', {},
-          h('strong', {}, nameOf(players, target)),
-          h('span', { class: 'muted' }, voters.join(', '))),
-        h('span', { class: 'count', 'aria-label': `${voters.length} voix` }, voters.length))));
+function remainingText({ undercovers, white }) {
+  const who = joined([undercovers === 2 ? 'deux undercovers' : undercovers && 'un undercover', white && 'Mister White']);
+  return who ? `Il reste ${who}.` : null;
 }
 
-// Après les doigts : chaque joueur a son propre choix à justifier.
-export function pointingList(players, designations) {
-  return h('ul', { class: 'pointing' },
-    players.filter((p) => p.alive).map((p) => {
-      const target = designations?.[p.id];
-      return h('li', {},
-        h('span', {}, p.name),
-        h('span', { class: 'arrow', role: 'img', 'aria-label': 'pointe' }),
-        target
-          ? h('strong', {}, target === p.id ? 'soi-même' : nameOf(players, target))
-          : h('span', { class: 'muted' }, 'personne'));
-    }));
-}
-
-export function resultSummary(players, lastResult) {
-  if (!lastResult?.eliminatedId) {
-    return [
-      h('h1', { class: 'verdict' }, 'Égalité'),
-      h('p', { class: 'lead' }, 'Personne n’est éliminé.'),
-      ballotList(players, lastResult?.votes),
-    ];
-  }
-  const name = nameOf(players, lastResult.eliminatedId);
-  const found = lastResult.wasUndercover;
+// Ce que tout le monde voit quand l’hôte a indiqué qui sort.
+export function resultSummary({ players, lastResult, remaining, votesLeft, settings }) {
+  const { eliminatedId, role } = lastResult;
+  const several = settings.undercovers > 1 || settings.white;
+  const name = nameOf(players, eliminatedId);
+  const found = role === 'undercover' || role === 'white';
   return [
-    h('h1', { class: found ? 'verdict verdict-found' : 'verdict' }, found ? 'Démasqué\u00a0!' : 'Raté\u00a0!'),
-    h('p', { class: 'lead' },
-      found ? `${name} était undercover. Il en reste un.` : `${name} n’était pas undercover et sort du jeu.`),
-    ballotList(players, lastResult.votes),
+    eliminatedId
+      ? h('h1', { class: found ? 'verdict verdict-found' : 'verdict' }, found ? 'Démasqué\u00a0!' : 'Raté\u00a0!')
+      : h('h1', { class: 'huge' }, 'Personne ne sort'),
+    eliminatedId
+      ? h('p', { class: 'lead' },
+          role === 'white' ? `${name} était Mister White.`
+          : role === 'undercover' ? `${name} était ${settings.undercovers > 1 ? 'un undercover' : 'l’undercover'}.`
+          : `${name} était un joueur normal.`)
+      : null,
+    several || votesLeft !== null
+      ? h('p', { class: 'muted' },
+          [several ? remainingText(remaining) : null,
+           votesLeft === null ? null : votesLeft === 1 ? 'Le prochain vote est le dernier.' : `Encore ${votesLeft} votes.`]
+            .filter(Boolean).join(' '))
+      : null,
+  ];
+}
+
+// Mister White vient d’être démasqué : il peut encore gagner.
+export const guessSummary = ({ players, lastResult }) => [
+  h('h1', { class: 'verdict verdict-found' }, 'Démasqué\u00a0!'),
+  h('p', { class: 'lead' }, `${nameOf(players, lastResult.eliminatedId)} était Mister White.`),
+  h('p', { class: 'muted' }, 'Dernière chance : deviner à voix haute la question des joueurs.'),
+];
+
+export const guessButtons = (ui, render, onJudge) => [
+  confirmButton(ui, 'found', 'Question trouvée', 'Confirmer : Mister White gagne', () => onJudge(true), render, 'secondary'),
+  confirmButton(ui, 'missed', 'Raté', 'Confirmer : raté', () => onJudge(false), render, 'secondary'),
+];
+
+// L’hôte choisit qui sort, après un vote à voix haute.
+export function eliminationButtons(ui, render, chosen, onEliminate) {
+  return [
+    button(chosen ? `Éliminer ${chosen.name}` : 'Choisissez une personne', () => onEliminate(chosen.id), { disabled: !chosen }),
+    confirmButton(ui, 'nobody', 'Personne ne sort', 'Confirmer : personne ne sort', () => onEliminate(null), render),
   ];
 }
 
@@ -246,24 +263,28 @@ export const nextTurnButtons = (source, onNext) =>
     : [button('Nouvelle question', () => onNext(false)),
        button('Garder la même question', () => onNext(true), { kind: 'secondary' })];
 
-export function endSummary({ players, winner, history, lastResult }) {
-  const undercovers = players.filter((p) => p.undercover).map((p) => p.name);
+export function endSummary({ players, winner, history }) {
+  const named = (role) => players.filter((p) => p.role === role).map((p) => p.name);
+  const undercovers = named('undercover');
+  const [white] = named('white');
   const several = undercovers.length > 1;
+  const undercoverWord = several ? 'Les undercovers' : 'L’undercover';
+  const reveal = (label, name) => [h('span', { class: 'reveal-label' }, label), h('span', { class: 'reveal-name' }, name)];
   return [
     h('div', { class: 'reveal' },
       h('h1', {},
-        h('span', { class: 'reveal-label' }, several ? 'Les undercovers étaient ' : 'L’undercover était '),
-        h('span', { class: 'reveal-name' }, undercovers.join(' et '))),
+        reveal(several ? 'Les undercovers étaient ' : 'L’undercover était ', undercovers.join(' et ')),
+        white ? reveal(' Mister White était ', white) : null),
       h('p', { class: 'lead' },
-        winner === 'joueurs' ? 'Les joueurs gagnent.' : several ? 'Les undercovers gagnent.' : 'L’undercover gagne.')),
+        winner === 'joueurs' ? 'Les joueurs gagnent.'
+        : winner === 'white' ? 'Mister White gagne.'
+        : winner === 'infiltres' ? `${undercoverWord} et Mister White gagnent.`
+        : several ? 'Les undercovers gagnent.' : 'L’undercover gagne.')),
     h('ol', { class: 'history' },
       (history || []).map((q) =>
         h('li', {},
           h('dl', {},
             h('dt', {}, 'Tout le monde'), h('dd', {}, q.common),
             h('dt', { class: 'accent' }, 'Undercover'), h('dd', {}, q.trap))))),
-    lastResult?.votes && Object.keys(lastResult.votes).length
-      ? h('details', {}, h('summary', {}, 'Dernier vote'), ballotList(players, lastResult.votes))
-      : null,
   ];
 }

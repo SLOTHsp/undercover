@@ -4,19 +4,23 @@ Un jeu de soirée pour adultes. Tout le monde reçoit la même question « Qui d
 
 ## Les règles
 
-1. Chacun lit sa question en secret.
-2. Tout le monde pointe du doigt une personne (soi-même compris), en même temps.
-3. Débat ouvert, sans ordre de parole : chacun explique son propre choix.
-4. On vote contre une personne, qui sort du jeu. En cas d’égalité, on revote entre les ex æquo ; une nouvelle égalité n’élimine personne.
-5. Si l’undercover est toujours là, l’hôte choisit : même question ou nouvelle question. L’undercover ne change pas. Sur mesure, on garde les questions du départ.
+L’appli distribue les questions et tient les comptes. Tout le reste se passe à voix haute, autour de la table.
 
-Les joueurs gagnent quand tous les undercovers sont trouvés. L’undercover gagne s’il ne reste que deux joueurs. Les questions ne sont révélées qu’à la fin.
+1. Chacun lit sa question en secret, et peut la relire quand il veut. Les joueurs n’ont rien d’autre à faire sur leur téléphone.
+2. Tout le monde désigne quelqu’un en même temps (soi-même compris), puis se justifie. Débat ouvert, sans ordre de parole.
+3. L’hôte lance un chrono, ou pas. Il passe au vote quand il veut, sinon l’appli le fait à la fin du temps.
+4. On vote à voix haute. L’hôte touche le nom de la personne qui sort, ou « Personne ne sort ». Son rôle est annoncé à tout le monde.
+5. S’il reste un infiltré, l’hôte choisit : nouvelle question ou même question. Les rôles ne changent pas.
 
-- 3 à 12 joueurs, deux undercovers possibles à partir de 6.
-- **Chrono des justifications** réglable dans le menu, de 15 secondes à 5 minutes, ou désactivé (2 minutes au départ). Une barre se vide, sans temps affiché. À la fin du temps, l’appli passe au vote.
-- **Un seul téléphone** : on le fait passer, on pointe et on vote en vrai.
-- **Chacun son téléphone** : l’hôte crée la partie et partage le lien ou le code.
-- **Sur mesure** : un maître du jeu, qui ne joue pas, écrit les deux questions.
+Les joueurs gagnent quand tous les infiltrés sont trouvés. Les infiltrés gagnent quand il ne reste qu’un joueur normal. Les questions et les rôles sont révélés à la fin.
+
+- **Undercover** : il a une question presque identique, et ne le sait pas. Un seul, ou deux à partir de 6 joueurs.
+- **Mister White** (en option, à partir de 5 joueurs, ou 7 avec deux undercovers) : il n’a pas de question, et il le sait. S’il est démasqué, il peut deviner à voix haute la question des joueurs. La table juge, l’hôte valide, et il gagne seul s’il a trouvé.
+- **Fin de partie** : jusqu’au bout, ou en 3 votes. Compter un vote de plus avec un second undercover, et un de plus avec Mister White.
+- **Chrono** : de 15 secondes à 5 minutes. Une barre se vide sur tous les téléphones, et une clochette sonne chez l’hôte.
+- **Chacun son téléphone** : l’hôte crée la partie et partage le lien ou le code. 3 à 12 joueurs.
+- **Un seul téléphone** : on le fait passer pour lire les questions.
+- **Sur mesure** : l’hôte écrit les deux questions, mène la partie et ne joue pas. Les questions du départ servent toute la partie.
 
 ## Mettre en ligne sur Render
 
@@ -44,7 +48,7 @@ cd undercover
 DOMAIN=jeu.exemple.fr docker compose up -d --build
 ```
 
-Le nom de domaine doit pointer vers le serveur, avec les ports 80 et 443 ouverts. Le HTTPS est nécessaire pour le partage du lien, l’écran qui reste allumé et le mode hors ligne.
+Le nom de domaine doit pointer vers le serveur, avec les ports 80 et 443 ouverts. Si le serveur a déjà un proxy (Nginx, Traefik…), lancez seulement l’appli avec `docker compose up -d --build undercover`, et envoyez le domaine vers `127.0.0.1:3000` en laissant passer les WebSockets. Le HTTPS est nécessaire pour le partage du lien, l’écran qui reste allumé et le mode hors ligne.
 
 Les parties en cours sont sauvegardées dans le volume `parties` : on peut redémarrer ou mettre à jour le serveur au milieu d’une partie, les joueurs reprennent leur place tout seuls. Lancez une seule instance.
 
@@ -99,9 +103,11 @@ F('soft', 'Qui de nous pourrait sauter {a} {b} ?',
 
 ## Bon à savoir
 
-- Les parties à plusieurs téléphones disparaissent si le serveur redémarre.
+- Une partie survit à un redémarrage du serveur si son dossier de données est conservé (volume Docker, ou `DATA_FILE`).
 - Au lancement, seuls les joueurs connectés participent : vérifiez que personne n’est marqué « absent » dans le salon.
+- Un joueur qui a fermé la page rouvre le lien : il retrouve sa place tout seul.
 - Un joueur qui a changé de téléphone : l’hôte ouvre « Menu », libère sa place, puis il rejoint avec le même prénom.
+- L’hôte peut donner son rôle à quelqu’un d’autre depuis « Menu ».
 - Si l’hôte reste absent 90 secondes, un autre joueur prend sa place.
 - Le mode un seul téléphone fonctionne hors ligne après une première visite.
 

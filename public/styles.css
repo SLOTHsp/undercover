@@ -35,6 +35,9 @@ ul, ol { list-style: none; }
 h1 { font: 400 2.125rem/1.15 var(--serif); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
 .huge { font-size: clamp(2.75rem, 13vw, 3.75rem); line-height: 1.1; }
 
+/* Voir settle() dans dom.js. */
+.settling #app { pointer-events: none; }
+
 /* Structure : barre, contenu centré, boutons en bas */
 .screen {
   display: flex;
@@ -48,7 +51,7 @@ h1 { font: 400 2.125rem/1.15 var(--serif); text-align: center; text-wrap: balanc
 }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.75rem; }
 .stage { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.5rem; }
-.stage > p { text-align: center; }
+.stage > p { text-align: center; text-wrap: balance; }
 .stage > .huge { margin-top: -1rem; }
 .stage > .huge:first-child { margin-top: 0; }
 .actions {
@@ -59,20 +62,19 @@ h1 { font: 400 2.125rem/1.15 var(--serif); text-align: center; text-wrap: balanc
   background: linear-gradient(transparent, var(--nuit) 1rem);
 }
 
-/* Hauteur réservée : l'écran ne bouge pas quand on valide son choix. */
-.pending { display: flex; flex-direction: column; justify-content: flex-end; gap: 0.5rem; }
-@media (min-height: 640px) { .pending { min-height: 7.5rem; } }
-
 form { display: flex; flex-direction: column; gap: 1.25rem; }
 
 .muted { color: var(--brume); }
 .lead { font-size: 1.125rem; text-align: center; text-wrap: balance; }
 .accent { color: var(--rose); }
-.aside, .waiting, .sent, .actions .muted, .error { text-align: center; }
+.aside, .waiting, .error { text-align: center; }
 .aside, .waiting { color: var(--brume); }
 .waiting { padding-block: 0.75rem; }
 .error { color: var(--rose); font-weight: 500; }
-.offline { position: sticky; top: 0; z-index: 2; padding: 0.5rem; background: var(--grenat); text-align: center; border-radius: var(--arrondi); }
+.offline {
+  position: fixed; top: max(1rem, env(safe-area-inset-top)); left: 50%; z-index: 2; transform: translateX(-50%);
+  padding: 0.375rem 0.75rem; background: var(--grenat); font-size: 0.875rem; border-radius: var(--arrondi); pointer-events: none;
+}
 
 /* Boutons */
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -159,6 +161,7 @@ textarea { resize: vertical; }
 
 summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; justify-content: center; color: var(--brume); }
 summary::-webkit-details-marker { display: none; }
+.rules p { padding-top: 1rem; }
 .rules ol { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0 0 1.25rem; list-style: decimal; }
 
 /* Joueurs */
@@ -196,10 +199,12 @@ summary::-webkit-details-marker { display: none; }
   display: grid; place-items: center; width: 4.5rem; height: 4.5rem; border-radius: 50%;
   background: var(--grenat); color: var(--ivoire); font: italic 400 2.25rem var(--serif);
 }
-.question-line { width: 100%; min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--brume); text-align: center; }
-.question-text { font: 400 1.25rem/1.35 var(--serif); color: var(--ivoire); text-wrap: balance; }
+.card-note { display: flex; flex-direction: column; gap: 0.125rem; }
+.card-label { font-size: 0.875rem; }
+.card-text { font: 400 1.25rem/1.35 var(--serif); text-wrap: balance; overflow-wrap: anywhere; }
 
 /* Chrono */
+.aside:empty, .clock:empty { display: none; }
 .chrono progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 99px; overflow: hidden; background: var(--nuit-haute); }
 .chrono progress::-webkit-progress-bar { background: var(--nuit-haute); }
 .chrono progress::-webkit-progress-value { background: var(--laiton); border-radius: 99px; transition: width 0.2s linear; }
@@ -207,32 +212,12 @@ summary::-webkit-details-marker { display: none; }
 .chrono-urgent progress::-webkit-progress-value { background: var(--rose); }
 .chrono-urgent progress::-moz-progress-bar { background: var(--rose); }
 
-/* Qui pointe qui */
-.pointing { display: flex; flex-direction: column; }
-.pointing li {
-  display: grid; grid-template-columns: 1fr 1.5rem 1fr; align-items: center; gap: 1rem;
-  min-height: 2.5rem; overflow-wrap: anywhere; line-height: 1.25;
-}
-.pointing li > :first-child { text-align: right; color: var(--brume); }
-.pointing strong { font-weight: 600; }
-.arrow { position: relative; height: 1px; background: var(--laiton); }
-.arrow::after {
-  content: ''; position: absolute; right: 0; top: -3px; width: 7px; height: 7px;
-  border: solid var(--laiton); border-width: 1px 1px 0 0; transform: rotate(45deg);
-}
-
 /* Résultats */
 .verdict { font-size: clamp(3.25rem, 16vw, 4.5rem); font-style: italic; color: var(--rose); line-height: 1; }
 .verdict-found { color: var(--laiton); }
 
-.ballots { display: flex; flex-direction: column; gap: 0.75rem; }
-.ballots li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.ballots div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
-.ballots strong { font-weight: 600; }
-.ballots .muted { font-size: 0.875rem; }
-.count { font: 400 1.75rem/1 var(--serif); }
-
 .reveal { display: flex; flex-direction: column; gap: 0.75rem; }
+.reveal-name + .reveal-label { margin-top: 0.75rem; }
 .reveal-label { display: block; font: 400 1rem/1.5 var(--sans); color: var(--brume); }
 .reveal-name { display: block; font-size: clamp(3.25rem, 16vw, 4.5rem); line-height: 1.1; color: var(--rose); }
 .history { display: flex; flex-direction: column; gap: 1.75rem; text-align: center; }
@@ -240,7 +225,6 @@ dt { font-size: 0.875rem; color: var(--brume); }
 dt.accent { color: var(--rose); }
 dd { font: 400 1.25rem/1.4 var(--serif); overflow-wrap: anywhere; text-wrap: balance; }
 dd + dt { margin-top: 0.75rem; }
-.gm { text-align: center; }
 
 /* Salon */
 .invite { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
@@ -267,8 +251,7 @@ dd + dt { margin-top: 0.75rem; }
   display: grid; place-items: center; padding: 1rem; text-align: center;
   background: var(--nuit);
 }
-.fx-number, .fx-word { display: block; color: var(--laiton); font-family: var(--serif); animation: burst 0.4s var(--ressort) both; }
-.fx-number { font-size: 11rem; line-height: 1; }
+.fx-word { display: block; color: var(--laiton); font-family: var(--serif); animation: burst 0.4s var(--ressort) both; }
 .fx-word { font-size: clamp(2.75rem, 13vw, 4.5rem); line-height: 1.2; }
 .fx-rain { position: fixed; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
 .fx-confetti { position: absolute; top: 0; width: 7px; height: 12px; border-radius: 2px; }

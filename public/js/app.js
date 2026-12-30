@@ -42,10 +42,11 @@ function home() {
     h('details', { class: 'rules' },
       h('summary', {}, 'Comment jouer'),
       h('ol', {},
-        step('Lisez en secret.', 'Tout le monde reçoit la même question, sauf l’undercover.'),
-        step('Pointez du doigt', 'la personne qui répond le mieux à votre question, vous compris.'),
-        step('Justifiez-vous.', 'Chacun explique son propre choix. Quelqu’un dit des choses étranges ?'),
-        step('Votez', 'pour éliminer l’undercover. S’il ne reste que deux joueurs, il gagne.'))));
+        step('Lisez en secret.', 'Tout le monde a la même question, sauf l’undercover, qui ne le sait pas.'),
+        step('Désignez quelqu’un', 'tous en même temps, à voix haute ou du doigt.'),
+        step('Justifiez-vous.', 'Quelqu’un dit des choses étranges ?'),
+        step('Votez à voix haute.', 'L’hôte indique qui sort.')),
+      h('p', {}, 'Mister White n’a pas de question, et il le sait. S’il est démasqué, il gagne en devinant celle des joueurs.')));
 }
 
 // Un lien d’invitation ouvre directement l’écran pour rejoindre.

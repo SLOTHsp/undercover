@@ -43,122 +43,130 @@ async function setup(t, options) {
   return { server, client, table };
 }
 
-test('redémarrage : la partie, les places et le chrono sont retrouvés', async (t) => {
-  const { mkdtempSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const dir = mkdtempSync(`${tmpdir()}/uc-`);
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const dataFile = `${dir}/rooms.json`;
+const roleIn = (server, code) => (role) => server.rooms.get(code).game.players.filter((p) => p.role === role).map((p) => p.id);
+const byId = (clients, id) => clients.find((c) => c.state.you.id === id);
 
-  const first = await startServer({ port: 0, dataFile });
-  let sockets = [];
-  const join = async (port, event, payload) => {
-    const socket = io(`http://localhost:${port}`, { forceNew: true, transports: ['websocket'] });
-    sockets.push(socket);
-    const c = { socket, state: null };
-    socket.on('state', (s) => (c.state = s));
-    await new Promise((r) => socket.on('connect', r));
-    c.reply = await socket.timeout(2000).emitWithAck(event, payload);
-    await wait(60);
-    return c;
-  };
-  const host = await join(first.port, 'create', { name: 'Ana' });
-  const code = host.reply.code;
-  const others = [];
-  for (const name of ['Bob', 'Cléo']) others.push(await join(first.port, 'join', { code, name }));
-  await host.socket.timeout(2000).emitWithAck('action', { type: 'start' });
-  await wait(80);
-  const before = others[0].state.game.myQuestion;
-  const sessions = [host, ...others].map((c) => ({ code, token: c.reply.token }));
-  sockets.forEach((s) => s.close());
-  await first.close(); // sauvegarde à l'arrêt
-
-  const second = await startServer({ port: 0, dataFile });
-  t.after(() => second.close());
-  assert.equal(second.restored, 1);
-  sockets = [];
-  t.after(() => sockets.forEach((s) => s.close()));
-  const back = await join(second.port, 'resume', sessions[1]);
-  assert.ok(back.reply.ok, back.reply.error);
-  assert.equal(back.state.game.myQuestion, before);
-  assert.equal(back.state.game.phase, 'designation');
-  assert.equal(back.state.players.find((p) => p.name === 'Ana').connected, false);
-  const stranger = await join(second.port, 'resume', { code, token: 'faux' });
-  assert.equal(stranger.reply.ok, false);
-});
-
-test('partie complète, sans fuite des questions ni des rôles', async (t) => {
+test('partie complète menée par l’hôte, sans fuite des questions ni des rôles', async (t) => {
   const { server, table } = await setup(t);
-  const { clients, code } = await table(['Ana', 'Bob', 'Cléo', 'Dan']);
-  const [host] = clients;
-  assert.equal((await clients[1].act('start')).ok, false);
+  const { clients, code } = await table(['Ana', 'Bob', 'Cléo', 'Dan', 'Eve', 'Félix']);
+  const [host, bob] = clients;
+  assert.equal((await bob.act('start')).ok, false);
+  await host.act('settings', { settings: { white: true } });
   assert.ok((await host.act('start')).ok);
+  const role = roleIn(server, code);
+  const [u] = role('undercover');
+  const [w] = role('white');
 
-  const game = server.rooms.get(code).game;
-  for (const c of clients) {
-    const g = c.state.game;
-    const me = game.players.find((p) => p.id === c.state.you.id);
-    assert.equal(g.myQuestion, me.undercover ? game.question.trap : game.question.common);
-    const wire = JSON.stringify(c.state);
-    assert.ok(!wire.includes(me.undercover ? game.question.common : game.question.trap));
-    assert.ok(!wire.includes('"undercover":'));
-    assert.ok(!wire.includes('token'));
-    assert.equal(g.history, null);
+  const noLeak = () => {
+    const { question, phase } = server.rooms.get(code).game;
+    if (phase === 'end') return;
+    for (const c of clients) {
+      const { id } = c.state.you;
+      const wire = JSON.stringify(c.state);
+      if (id !== u) assert.ok(!wire.includes(question.trap), `${phase} : question piège visible`);
+      if (id === u || id === w) assert.ok(!wire.includes(question.common), `${phase} : question commune visible`);
+      assert.deepEqual(c.state.game.card.white, id === w);
+      assert.ok(!wire.includes('"role":"undercover"'));
+      if (phase === 'round' || phase === 'vote') assert.ok(!wire.includes('"role"'), `${phase} : rôle visible`);
+      assert.ok(!wire.includes('token') && !wire.includes('readers') && !wire.includes('usedFamilies'));
+      assert.equal(c.state.game.history, null);
+      if (c !== host) assert.equal(c.state.game.read, null);
+    }
+  };
+  noLeak();
+
+  // Les joueurs ne peuvent rien faire d'autre que lire.
+  await bob.act('read');
+  assert.equal(host.state.game.read, 1);
+  for (const type of ['startClock', 'startVote', 'eliminate', 'guess', 'next', 'lobby', 'kick', 'free', 'passHost', 'write', 'settings']) {
+    assert.equal((await bob.act(type, { targetId: u, playerId: u })).ok, false, type);
   }
-
-  // Les désignations restent cachées tant que tout le monde n’a pas choisi.
-  const ids = clients.map((c) => c.state.you.id);
-  for (let i = 0; i < 3; i++) await clients[i].act('designate', { targetId: ids[i] });
-  assert.equal(host.state.game.designations, null);
-  await clients[3].act('designate', { targetId: ids[0] });
-  assert.equal(host.state.game.phase, 'debate');
-  assert.equal(Object.keys(host.state.game.designations).length, 4);
+  assert.equal(host.state.game.phase, 'round');
 
   await host.act('startVote');
-  const u = game.players.find((p) => p.undercover).id;
-  const other = ids.find((id) => id !== u);
-  for (let i = 0; i < 4; i++) {
-    await clients[i].act('vote', { targetId: ids[i] === u ? other : u });
+  noLeak();
+  const [civil] = role('joueur').filter((id) => id !== host.state.you.id);
+  await host.act('eliminate', { targetId: civil });
+  assert.equal(bob.state.game.phase, 'result');
+  assert.deepEqual(bob.state.game.lastResult, { eliminatedId: civil, role: 'joueur' });
+  assert.deepEqual(bob.state.game.remaining, { undercovers: 1, white: true });
+  noLeak();
+  const kept = byId(clients, civil).state.game.card.question;
+  await host.act('next', { sameQuestion: false });
+  assert.equal(byId(clients, civil).state.game.card.question, kept);
+  assert.equal(byId(clients, civil).state.game.alive, false);
+  noLeak();
+
+  await host.act('startVote');
+  await host.act('eliminate', { targetId: w });
+  assert.equal(bob.state.game.phase, 'guess');
+  noLeak();
+  await host.act('guess', { found: false });
+  assert.equal(bob.state.game.phase, 'result');
+  await host.act('next', { sameQuestion: true });
+  await host.act('startVote');
+  await host.act('eliminate', { targetId: u });
+  for (const c of clients) {
+    assert.deepEqual([c.state.game.phase, c.state.game.winner, c.state.game.history.length], ['end', 'joueurs', 2]);
+    assert.ok(c.state.game.players.some((p) => p.role === 'white'));
   }
-  assert.equal(host.state.game.phase, 'end');
-  assert.equal(host.state.game.winner, 'joueurs');
-  assert.equal(host.state.game.history.length, 1);
-  assert.ok(host.state.game.players.some((p) => p.undercover));
   await host.act('lobby');
-  assert.equal(host.state.game, null);
+  assert.equal(bob.state.game, null);
 });
 
-test('sur mesure : le maître du jeu écrit et voit le rôle, pas les joueurs', async (t) => {
+test('sur mesure : l’hôte écrit, voit les rôles et ne joue pas', async (t) => {
   const { table } = await setup(t);
-  const { clients } = await table(['MJ', 'Ana', 'Bob', 'Cléo']);
-  const [gm, ana] = clients;
-  await gm.act('settings', { settings: { source: 'custom' }, gmId: gm.state.you.id });
-  assert.ok((await gm.act('start')).ok);
+  const { clients } = await table(['Hôte', 'Ana', 'Bob', 'Cléo']);
+  const [host, ana] = clients;
+  await host.act('settings', { settings: { source: 'custom' } });
+  assert.ok((await host.act('start')).ok);
+  assert.equal(ana.state.game.card, null);
   assert.equal((await ana.act('write', { common: 'A ?', trap: 'B ?' })).ok, false);
-  assert.ok((await gm.act('write', { common: 'A ?', trap: 'B ?' })).ok);
-  assert.ok(gm.state.game.players.some((p) => p.undercover));
-  assert.equal(gm.state.game.myQuestion, null);
-  assert.ok(!JSON.stringify(ana.state).includes('"undercover":'));
+  assert.ok((await host.act('write', { common: 'A ?', trap: 'B ?' })).ok);
+  assert.ok(host.state.game.players.some((p) => p.role === 'undercover'));
+  assert.equal(host.state.game.players.length, 3);
+  assert.equal(host.state.game.card, null);
+  assert.ok(!JSON.stringify(ana.state).includes('"role"'));
   assert.equal(ana.state.game.gmQuestion, null);
+
+  // L'hôte s'en va après avoir écrit : la partie continue avec un autre hôte.
+  await host.send('leave', {});
+  await wait(60);
+  assert.equal(ana.state.you.isHost, true);
+  assert.equal(ana.state.game.phase, 'round');
+  assert.ok((await ana.act('startVote')).ok);
 });
 
-test('reconnexion, place libérée, exclusion et nouveau venu', async (t) => {
+test('sur mesure : l’hôte change avant d’avoir écrit, retour au salon', async (t) => {
+  const { table } = await setup(t);
+  const { clients } = await table(['Hôte', 'Ana', 'Bob', 'Cléo']);
+  const [host, ana] = clients;
+  await host.act('settings', { settings: { source: 'custom' } });
+  await host.act('start');
+  await host.act('passHost', { playerId: ana.state.you.id });
+  assert.equal(ana.state.you.isHost, true);
+  assert.equal(ana.state.game, null);
+  assert.match(ana.state.notice, /salon/);
+});
+
+test('reconnexion, place libérée, exclusion et retardataire', async (t) => {
   const { client, table } = await setup(t);
-  const { clients, code } = await table(['Ana', 'Bob', 'Cléo', 'Dan']);
+  const { clients, code } = await table(['Ana', 'Bob', 'Cléo', 'Dan', 'Eve']);
   const [host, bob, cleo, dan] = clients;
   await host.act('start');
-  const question = bob.state.game.myQuestion;
+  const { card } = bob.state.game;
 
   bob.socket.close();
   await wait(60);
   const back = await client();
   assert.ok((await back.send('resume', bob.session)).ok);
-  assert.equal(back.state.game.myQuestion, question);
+  assert.deepEqual(back.state.game.card, card);
 
   const late = await client();
-  await late.send('join', { code, name: 'Eve' });
-  assert.equal(late.state.game.inGame, false);
-  assert.equal(late.state.game.myQuestion, null);
+  await late.send('join', { code, name: 'Zoé' });
+  assert.deepEqual([late.state.game.inGame, late.state.game.card], [false, null]);
+  await late.act('read');
+  assert.equal(host.state.game.read, 0);
 
   cleo.socket.close();
   await wait(60);
@@ -166,47 +174,121 @@ test('reconnexion, place libérée, exclusion et nouveau venu', async (t) => {
   assert.equal((await thief.send('join', { code, name: 'cleo' })).ok, false);
   await host.act('free', { playerId: cleo.state.you.id });
   assert.ok((await thief.send('join', { code, name: 'cleo' })).ok);
+  assert.ok(thief.state.game.card);
   const stale = await client();
   assert.equal((await stale.send('resume', cleo.session)).ok, false);
 
   await host.act('kick', { playerId: dan.state.you.id });
   assert.equal(dan.removed, true);
+  await host.act('lobby');
+  await host.act('start');
+  assert.equal(late.state.game.inGame, true); // il joue la partie suivante
 });
 
-test('chrono : le serveur passe au vote à la fin des justifications', async (t) => {
+test('chrono : lancé par l’hôte, vu par tous, puis vote', async (t) => {
   // 1 « seconde » de jeu = 20 ms, soit un chrono de 15 s réduit à 300 ms.
   const { table } = await setup(t, { secondMs: 20 });
   const { clients } = await table(['Ana', 'Bob', 'Cléo', 'Dan']);
   const [host, bob] = clients;
-  const ids = clients.map((c) => c.state.you.id);
   await host.act('settings', { settings: { debateSeconds: 15 } });
   await host.act('start');
-  assert.equal(host.state.game.debateLeft, null);
-  for (const c of clients) await c.act('designate', { targetId: ids[0] });
-  assert.ok(bob.state.game.debateLeft > 0 && bob.state.game.debateLeft <= 300);
+  assert.equal(bob.state.game.clockLeft, null);
+  await wait(400);
+  assert.equal(bob.state.game.phase, 'round'); // sans chrono, rien n'avance tout seul
+  await host.act('startClock');
+  assert.ok(bob.state.game.clockLeft > 0 && bob.state.game.clockLeft <= 300);
+  const { clockLeft } = bob.state.game;
+  await host.act('startClock'); // un second appui ne relance pas le chrono
+  assert.ok(bob.state.game.clockLeft < clockLeft);
   await wait(450);
-  assert.equal(bob.state.game.phase, 'vote');
-  assert.equal(bob.state.game.timedOut, true);
-  await wait(450); // le vote, lui, n'est pas chronométré
+  assert.deepEqual([bob.state.game.phase, bob.state.game.timedOut], ['vote', true]);
+  await wait(400); // le vote, lui, n'est pas chronométré
   assert.equal(bob.state.game.phase, 'vote');
 
-  // Passage au vote avant la fin : l'ancien chrono ne se déclenche plus.
-  await host.act('lobby');
-  await host.act('start');
-  for (const c of clients) await c.act('designate', { targetId: ids[0] });
+  // Vote avancé par l'hôte : l'ancien chrono ne se déclenche plus.
+  await host.act('eliminate', {});
+  await host.act('next', { sameQuestion: true });
+  await host.act('startClock');
   await host.act('startVote');
-  assert.equal(host.state.game.timedOut, false);
-  for (let i = 0; i < 4; i++) await clients[i].act('vote', { targetId: ids[(i + 1) % 4] });
+  await host.act('eliminate', {});
+  await host.act('next', { sameQuestion: true });
   await wait(400);
-  assert.equal(host.state.game.timedOut, false);
+  assert.deepEqual([bob.state.game.phase, bob.state.game.timedOut], ['round', false]);
+
+  // Retour au salon pendant le chrono : rien ne se passe ensuite.
+  await host.act('startClock');
+  await host.act('lobby');
+  await wait(400);
+  assert.equal(bob.state.game, null);
 });
 
-test('l’hôte absent est remplacé', async (t) => {
-  const { table } = await setup(t, { hostGraceMs: 50 });
-  const { clients } = await table(['Ana', 'Bob']);
-  clients[0].socket.close();
+test('hôte absent : relais automatique, ou passé à la main', async (t) => {
+  const { client, table } = await setup(t, { hostGraceMs: 80 });
+  const { clients } = await table(['Ana', 'Bob', 'Cléo']);
+  const [ana, bob, cleo] = clients;
+  // Une coupure courte ne change rien.
+  ana.socket.close();
+  await wait(30);
+  const again = await client();
+  await again.send('resume', ana.session);
+  await wait(150);
+  assert.equal(again.state.you.isHost, true);
+  assert.equal((await again.act('passHost', { playerId: 'x' })).ok, false);
+  await again.act('passHost', { playerId: cleo.state.you.id });
+  assert.deepEqual([again.state.you.isHost, bob.state.you.isHost, cleo.state.you.isHost], [false, false, true]);
+  cleo.socket.close();
   await wait(200);
-  assert.equal(clients[1].state.you.isHost, true);
+  assert.equal([again, bob].filter((c) => c.state.you.isHost).length, 1);
+});
+
+test('redémarrage : partie, places et chrono retrouvés, même sans l’hôte', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(`${tmpdir()}/uc-`);
+  const dataFile = `${dir}/rooms.json`;
+  const sockets = [];
+  const join = async (port, event, payload) => {
+    const socket = io(`http://localhost:${port}`, { forceNew: true, transports: ['websocket'] });
+    sockets.push(socket);
+    const c = { socket, state: null };
+    socket.on('state', (s) => (c.state = s));
+    await new Promise((r) => socket.on('connect', r));
+    c.act = (type, extra) => socket.timeout(2000).emitWithAck('action', { type, ...extra });
+    c.reply = await socket.timeout(2000).emitWithAck(event, payload);
+    await wait(60);
+    return c;
+  };
+  const first = await startServer({ port: 0, dataFile });
+  const host = await join(first.port, 'create', { name: 'Ana' });
+  const { code } = host.reply;
+  const others = [];
+  for (const name of ['Bob', 'Cléo', 'Dan']) others.push(await join(first.port, 'join', { code, name }));
+  await host.act('settings', { settings: { debateSeconds: 60 } });
+  await host.act('start');
+  await host.act('startClock');
+  await wait(300);
+  const { card, clockLeft } = others[0].state.game;
+  sockets.splice(0).forEach((s) => s.close());
+  await first.close(); // sauvegarde à l'arrêt
+
+  await wait(300); // le temps de panne ne compte pas
+  const second = await startServer({ port: 0, dataFile, hostGraceMs: 100 });
+  t.after(async () => {
+    sockets.forEach((s) => s.close());
+    await second.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  assert.equal(second.restored, 1);
+  await wait(200); // personne n'est là : la place de l'hôte attend
+  const back = await join(second.port, 'resume', { code, token: others[0].reply.token });
+  assert.ok(back.reply.ok, back.reply.error);
+  assert.deepEqual(back.state.game.card, card);
+  assert.ok(back.state.game.clockLeft > 57_000 && back.state.game.clockLeft < clockLeft, back.state.game.clockLeft);
+  await wait(200);
+  assert.equal(back.state.you.isHost, true); // l'hôte n'est pas revenu
+  assert.ok((await back.act('startVote')).ok);
+  const stranger = await join(second.port, 'resume', { code, token: 'faux' });
+  assert.equal(stranger.reply.ok, false);
 });
 
 test('demandes invalides refusées sans planter', async (t) => {
@@ -217,5 +299,5 @@ test('demandes invalides refusées sans planter', async (t) => {
   }
   assert.ok((await c.send('create', { name: 'Ana' })).ok);
   assert.equal((await c.act('n’importe quoi')).ok, false);
-  assert.equal((await c.act('designate', { targetId: 'x' })).ok, false);
+  assert.equal((await c.act('eliminate', { targetId: 'x' })).ok, false);
 });

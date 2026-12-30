@@ -3,15 +3,17 @@
 import { h, store } from './dom.js';
 import * as G from '../shared/game.js';
 import * as C from './components.js';
-import { countdown } from './effects.js';
+import { playEffect, prepareSound } from './effects.js';
 import { chrono } from './timer.js';
 
 const KEY = 'uc.solo';
 
+// La personne qui tient le téléphone écrit les questions sur mesure.
+const WRITER = { id: 'writer', name: '' };
+
 const fresh = () => ({
   names: [],
   settings: G.defaultSettings(),
-  gmId: null,
   usedFamilies: [],
   game: null,
   readers: [], // joueurs qui doivent encore lire la question
@@ -20,34 +22,32 @@ const fresh = () => ({
 export function createSolo({ render, goHome }) {
   let data = { ...fresh(), ...store.get(KEY) };
   data.settings = G.cleanSettings(data.settings);
+  if (data.game?.version !== G.GAME_VERSION) data.game = null;
   let ui = {};
   const save = () => store.set(KEY, data);
   let deadline = null;
 
-  // À la fin du temps de parole, on passe au vote, même depuis un autre écran.
+  // À la fin du chrono, on passe au vote, même depuis un autre écran.
   const watchClock = () => {
     clearTimeout(deadline);
-    if (data.game?.phase !== 'debate' || !data.debateEndsAt) return;
+    const endsAt = data.game?.clockEndsAt;
+    if (!endsAt) return;
     deadline = setTimeout(() => {
-      if (data.game?.phase === 'debate') run(() => G.expireDebate(data.game));
-    }, Math.max(0, data.debateEndsAt - Date.now()));
+      if (data.game?.clockEndsAt !== endsAt) return;
+      run(() => G.expireClock(data.game));
+      playEffect('timeout-host');
+    }, Math.max(0, endsAt - Date.now()));
   };
 
   // Toute action passe ici : erreurs affichées, partie sauvegardée.
   const run = (action) => {
     try {
-      const before = data.game?.questionNumber;
-      const debateBefore = data.game?.phase === 'debate' ? data.game.debateRound : null;
+      const before = data.game?.questionNumber ?? 0;
       action();
       if (data.game) {
         data.usedFamilies = [...data.game.usedFamilies];
         // Nouvelle question : chacun doit la lire à son tour.
-        if (data.game.questionNumber !== before) data.readers = G.alivePlayers(data.game).map((p) => p.id);
-        // Nouvelles justifications : le chrono repart.
-        const { phase, debateRound, settings } = data.game;
-        if (phase === 'debate' && debateRound !== debateBefore) {
-          data.debateEndsAt = settings.debateSeconds ? Date.now() + settings.debateSeconds * 1000 : null;
-        }
+        if (data.game.questionNumber > before) data.readers = G.alivePlayers(data.game).map((p) => p.id);
       }
       ui = {};
       save();
@@ -68,6 +68,15 @@ export function createSolo({ render, goHome }) {
     data.readers = [];
   });
 
+  const newGame = (players, settings) => run(() => {
+    data.game = null; // les numéros de question repartent de zéro
+    data.briefed = false;
+    data.game = G.createGame({
+      players, settings, gm: settings.source === 'custom' ? WRITER : null, usedFamilies: data.usedFamilies,
+    });
+    data.readers = data.game.question ? players.map((p) => p.id) : [];
+  });
+
   function setup() {
     const addName = (event) => {
       event.preventDefault();
@@ -75,7 +84,7 @@ export function createSolo({ render, goHome }) {
       const name = G.cleanName(input.value);
       if (!name) return;
       if (data.names.some((p) => G.sameName(p.name, name))) return update({ error: 'Ce prénom est déjà dans la liste.' });
-      if (data.names.length >= G.MAX_PLAYERS + 1) return update({ error: 'La liste est complète.' });
+      if (data.names.length >= G.MAX_PLAYERS) return update({ error: 'La liste est complète.' });
       data.names.push({ id: `p${Date.now().toString(36)}${data.names.length}`, name });
       input.value = '';
       ui.error = null;
@@ -83,9 +92,7 @@ export function createSolo({ render, goHome }) {
       render();
       input.focus();
     };
-    const custom = data.settings.source === 'custom';
-    const gm = custom ? data.names.find((p) => p.id === data.gmId) : null;
-    const players = data.names.filter((p) => p.id !== gm?.id);
+    const problem = G.startProblem(data.settings, data.names.length);
 
     return C.screen('solo-setup',
       C.topbar('Accueil', goHome),
@@ -108,25 +115,16 @@ export function createSolo({ render, goHome }) {
         : null,
       C.settingsPanel({
         settings: data.settings,
-        playerCount: players.length,
+        playerCount: data.names.length,
         onChange: (settings) => {
           data.settings = settings;
-          save();
-          update({ error: null });
-        },
-        gmOptions: data.names,
-        gmId: data.gmId,
-        onGm: (id) => {
-          data.gmId = id;
           save();
           update({ error: null });
         },
       }),
       C.actions(
         C.errorLine(ui.error),
-        C.button('Commencer la partie', () => run(() => {
-          data.game = G.createGame({ players, settings: data.settings, gm, usedFamilies: data.usedFamilies });
-        }))));
+        C.button(problem ?? 'Commencer la partie', () => newGame(data.names, data.settings), { disabled: Boolean(problem) })));
   }
 
   const openMenu = () => update({ menu: true, open: false });
@@ -149,26 +147,23 @@ export function createSolo({ render, goHome }) {
         h('h1', { class: 'huge' }, name)),
       C.actions(C.button(label, onReady), extra));
 
-  function writing(game) {
-    if (!ui.ready) {
-      return handOver('gm-pass', game.gm.name, `Je suis ${game.gm.name}`, () => update({ ready: true }), bar(game));
-    }
-    return C.screen('gm-write',
+  const writing = (game) =>
+    C.screen('write',
       bar(game),
       h('h1', {}, 'À vous d’écrire'),
       C.questionForm(ui, (questions) => run(() => G.writeQuestions(game, questions)), ui.error));
-  }
 
-  // En mode sur mesure, le maître du jeu découvre qui est l’undercover.
-  function gmBrief(game) {
-    const names = game.players.filter((p) => p.undercover).map((p) => p.name).join(' et ');
-    return C.screen('gm-brief',
+  // Sur mesure, la personne qui a écrit découvre les rôles avant de distribuer.
+  function brief(game) {
+    const names = (role) => game.players.filter((p) => p.role === role).map((p) => p.name).join(' et ');
+    return C.screen('brief',
       bar(game),
       C.stage(
-        h('p', { class: 'muted' }, 'L’undercover est'),
-        h('h1', { class: 'huge accent' }, names)),
+        h('p', { class: 'muted' }, game.settings.undercovers > 1 ? 'Les undercovers sont' : 'L’undercover est'),
+        h('h1', { class: 'huge accent' }, names('undercover')),
+        game.settings.white ? h('p', {}, `Mister White : ${names('white')}`) : null),
       C.actions(C.button('Cacher et distribuer les questions', () => {
-        data.briefed = game.questionNumber;
+        data.briefed = true;
         save();
         render();
       })));
@@ -185,7 +180,7 @@ export function createSolo({ render, goHome }) {
       bar(game),
       C.stage(
         h('h1', {}, player.name),
-        C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open, seen: true }))),
+        C.secretCard(G.cardFor(game, player.id), ui.open, () => update({ open: !ui.open, seen: true }))),
       C.actions(C.button(data.readers.length > 1 ? 'Cacher et passer au suivant' : 'Cacher et commencer', () => {
         data.readers.shift();
         ui = {};
@@ -213,7 +208,7 @@ export function createSolo({ render, goHome }) {
       C.topbar('Retour', close),
       C.stage(
         h('h1', {}, player.name),
-        C.secretCard(G.questionFor(game, player.id), ui.open, () => update({ open: !ui.open }))),
+        C.secretCard(G.cardFor(game, player.id), ui.open, () => update({ open: !ui.open }))),
       C.actions(C.button('Terminé', close)));
   }
 
@@ -224,88 +219,57 @@ export function createSolo({ render, goHome }) {
     if (game.phase === 'writing') return writing(game);
     if (ui.peek) return peek(game);
 
-    if (game.phase === 'designation') {
-      if (data.readers.length) {
-        if (game.gm && data.briefed !== game.questionNumber) return gmBrief(game);
-        return reading(game);
-      }
-      return C.screen('point',
-        bar(game),
-        C.stage(h('h1', { class: 'huge' }, 'Pointez du doigt')),
-        C.actions(
-          C.button('Lancer le décompte', () => countdown(() => run(() => G.closeDesignation(game)))),
-          peekButton()));
-    }
-    if (game.phase === 'debate') {
-      return C.screen('debate',
+    if (game.phase === 'round') {
+      if (data.readers.length) return game.gm && !data.briefed ? brief(game) : reading(game);
+      const running = Boolean(game.clockEndsAt);
+      return C.screen(`round-${game.turn}`,
         bar(game),
         C.stage(
-          h('h1', { class: 'huge' }, 'Justifiez-vous'),
-          chrono(data.debateEndsAt, game.settings.debateSeconds)),
+          h('h1', { class: 'huge' }, running ? 'Justifiez-vous' : 'Désignez quelqu’un'),
+          h('div', { class: 'clock' }, chrono(game.clockEndsAt, game.settings.debateSeconds))),
         C.actions(
-          C.button('Passer au vote', () => run(() => G.startVote(game))),
+          running ? null : C.button('Lancer le chrono', () => {
+            prepareSound();
+            run(() => G.startClock(game));
+          }),
+          C.button('Passer au vote', () => run(() => G.startVote(game)), { kind: running ? 'primary' : 'secondary' }),
           peekButton()));
     }
     if (game.phase === 'vote') {
-      const revote = Boolean(game.candidates);
-      const options = G.alivePlayers(game).filter((p) => !revote || game.candidates.includes(p.id));
-      const selected = ui.selected ?? [];
-      const toggle = (id) => update({
-        error: null,
-        selected: !ui.tie ? [id] : selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id],
-      });
-      const chosen = options.find((p) => p.id === selected[0]);
-      return C.withEffect(C.screen(`vote-${revote}-${Boolean(ui.tie)}`,
+      const alive = G.alivePlayers(game);
+      const chosen = alive.find((p) => p.id === ui.selected);
+      return C.screen(`vote-${game.turn}`,
         bar(game),
         C.stage(
-          h('h1', {}, ui.tie ? 'Qui est à égalité ?' : revote ? 'Revotez' : 'Votez'),
-          C.playerPicker(options, selected, toggle)),
-        C.actions(
-          C.errorLine(ui.error),
-          ui.tie
-            ? [C.button('Lancer le revote', () => run(() => G.declareTie(game, selected)), { disabled: selected.length < 2 }),
-               C.button('Pas d’égalité', () => update({ tie: false, selected: [] }), { kind: 'quiet' })]
-            : [C.button(chosen ? `Éliminer ${chosen.name}` : 'Choisissez une personne', () => run(() => G.eliminate(game, chosen.id)), { disabled: !chosen }),
-               C.button(revote ? 'Encore une égalité' : 'Égalité', () => {
-                 if (revote) run(() => G.declareTie(game, game.candidates));
-                 else update({ tie: true, selected: [], quiet: true });
-               }, { kind: 'quiet' })])), game.timedOut && !ui.quiet ? 'timeout' : null);
+          h('h1', {}, 'Qui sort ?'),
+          C.playerPicker(alive, chosen ? [chosen.id] : [], (id) => update({ selected: id }))),
+        C.actions(C.eliminationButtons(ui, render, chosen, (id) => run(() => G.eliminate(game, id)))));
+    }
+    if (game.phase === 'guess') {
+      return C.screen('guess',
+        bar(game),
+        C.stage(C.guessSummary(game)),
+        C.actions(C.guessButtons(ui, render, (found) => run(() => G.judgeGuess(game, found)))));
     }
     if (game.phase === 'result') {
-      return C.screen(`result-${game.questionNumber}-${G.alivePlayers(game).length}`,
+      return C.screen(`result-${game.turn}`,
         bar(game),
-        C.stage(C.resultSummary(game.players, game.lastResult)),
+        C.stage(C.resultSummary({ ...game, remaining: G.remaining(game), votesLeft: G.votesLeft(game) })),
         C.actions(C.nextTurnButtons(game.settings.source, (same) => run(() => G.nextTurn(game, same)))));
     }
     return C.withEffect(C.screen('end',
       C.topbar('Accueil', goHome),
       C.stage(C.endSummary(game)),
       C.actions(
-        C.button('Rejouer', () => run(() => {
-          data.briefed = null;
-          data.game = G.createGame({
-            players: game.players.map(({ id, name }) => ({ id, name })),
-            settings: game.settings,
-            gm: game.gm,
-            usedFamilies: data.usedFamilies,
-          });
-          data.readers = data.game.question ? data.game.players.map((p) => p.id) : [];
-        })),
+        C.button('Rejouer', () => newGame(game.players.map(({ id, name }) => ({ id, name })), game.settings)),
         C.button('Changer les joueurs ou les réglages', quitGame, { kind: 'quiet' }))),
     C.winEffect(game.winner));
   }
 
   watchClock(); // reprise après un rechargement de la page
 
-  // Un nouveau départ remet le suivi du maître du jeu à zéro.
   return {
-    view: () => {
-      if (!data.game) {
-        data.briefed = null;
-        return setup();
-      }
-      return inGame(data.game);
-    },
+    view: () => (data.game ? inGame(data.game) : setup()),
     // En revenant sur l’écran, rien de secret ne doit rester affiché.
     hide: () => {
       ui = {};
