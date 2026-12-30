@@ -43,6 +43,50 @@ async function setup(t, options) {
   return { server, client, table };
 }
 
+test('redémarrage : la partie, les places et le chrono sont retrouvés', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(`${tmpdir()}/uc-`);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dataFile = `${dir}/rooms.json`;
+
+  const first = await startServer({ port: 0, dataFile });
+  let sockets = [];
+  const join = async (port, event, payload) => {
+    const socket = io(`http://localhost:${port}`, { forceNew: true, transports: ['websocket'] });
+    sockets.push(socket);
+    const c = { socket, state: null };
+    socket.on('state', (s) => (c.state = s));
+    await new Promise((r) => socket.on('connect', r));
+    c.reply = await socket.timeout(2000).emitWithAck(event, payload);
+    await wait(60);
+    return c;
+  };
+  const host = await join(first.port, 'create', { name: 'Ana' });
+  const code = host.reply.code;
+  const others = [];
+  for (const name of ['Bob', 'Cléo']) others.push(await join(first.port, 'join', { code, name }));
+  await host.socket.timeout(2000).emitWithAck('action', { type: 'start' });
+  await wait(80);
+  const before = others[0].state.game.myQuestion;
+  const sessions = [host, ...others].map((c) => ({ code, token: c.reply.token }));
+  sockets.forEach((s) => s.close());
+  await first.close(); // sauvegarde à l'arrêt
+
+  const second = await startServer({ port: 0, dataFile });
+  t.after(() => second.close());
+  assert.equal(second.restored, 1);
+  sockets = [];
+  t.after(() => sockets.forEach((s) => s.close()));
+  const back = await join(second.port, 'resume', sessions[1]);
+  assert.ok(back.reply.ok, back.reply.error);
+  assert.equal(back.state.game.myQuestion, before);
+  assert.equal(back.state.game.phase, 'designation');
+  assert.equal(back.state.players.find((p) => p.name === 'Ana').connected, false);
+  const stranger = await join(second.port, 'resume', { code, token: 'faux' });
+  assert.equal(stranger.reply.ok, false);
+});
+
 test('partie complète, sans fuite des questions ni des rôles', async (t) => {
   const { server, table } = await setup(t);
   const { clients, code } = await table(['Ana', 'Bob', 'Cléo', 'Dan']);

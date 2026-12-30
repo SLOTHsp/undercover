@@ -6,3 +6,4 @@ android/build/
 *.keystore
 *.apk
 *.idsig
+data/

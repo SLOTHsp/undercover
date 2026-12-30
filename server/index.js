@@ -4,13 +4,33 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { GameError, expireDebate } from '../public/shared/game.js';
 import { Rooms, applyAction, passHost, viewFor } from './rooms.js';
+import { loadRooms, saveRooms } from './persist.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public', import.meta.url));
 
-export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000 } = {}) {
+export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000, dataFile = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   const rooms = new Rooms();
+  const restored = dataFile ? loadRooms(rooms, dataFile) : 0;
+
+  // Sauvegarde groupée : au plus une écriture toutes les 1,5 s.
+  let saveTimer = null;
+  const saveNow = () => {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!dataFile) return;
+    try {
+      saveRooms(rooms, dataFile);
+    } catch (error) {
+      console.error('Sauvegarde impossible :', error.message);
+    }
+  };
+  const scheduleSave = () => {
+    if (!dataFile || saveTimer) return;
+    saveTimer = setTimeout(saveNow, 1500);
+    saveTimer.unref?.();
+  };
 
   app.use((req, res, next) => {
     res.set({
@@ -39,7 +59,8 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
     clocks.delete(code);
     room.clock = null;
     if (!running) return;
-    const duration = game.settings.debateSeconds * secondMs;
+    const duration = room.resumeLeft ?? game.settings.debateSeconds * secondMs;
+    room.resumeLeft = null;
     const clock = { game, round: game.debateRound, endsAt: Date.now() + duration };
     room.clock = clock;
     const timer = setTimeout(() => {
@@ -54,6 +75,7 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
 
   const broadcast = (room) => {
     syncClock(room);
+    scheduleSave();
     for (const socket of io.sockets.sockets.values()) {
       const { code, playerId } = socket.data;
       if (code !== room.code) continue;
@@ -160,13 +182,19 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
   const sweeper = setInterval(() => rooms.sweep(), 10 * 60e3);
   sweeper.unref();
 
+  // Les parties retrouvées reprennent là où elles s'étaient arrêtées.
+  rooms.map.forEach(syncClock);
+
   return new Promise((resolve) => {
     http.listen(port, () => {
       resolve({
         port: http.address().port,
         rooms,
+        restored,
+        save: saveNow,
         close: () =>
           new Promise((done) => {
+            saveNow();
             clearInterval(sweeper);
             hostTimers.forEach(clearTimeout);
             clocks.forEach(clearTimeout);
@@ -178,6 +206,14 @@ export function startServer({ port = 3000, hostGraceMs = 90_000, secondMs = 1000
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { port } = await startServer({ port: Number(process.env.PORT) || 3000 });
-  console.log(`Undercover : http://localhost:${port}`);
+  const dataFile = process.env.DATA_FILE ?? new URL('../data/rooms.json', import.meta.url).pathname;
+  const server = await startServer({ port: Number(process.env.PORT) || 3000, dataFile });
+  console.log(`Undercover : http://localhost:${server.port} (${server.restored} partie(s) retrouvée(s))`);
+  // Arrêt demandé (mise à jour, redémarrage) : on sauvegarde avant de quitter.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => {
+      server.save();
+      process.exit(0);
+    });
+  }
 }

@@ -3,14 +3,17 @@ import { screen, button } from './components.js';
 import { createSolo } from './solo.js';
 import { createMulti } from './multi.js';
 import { playEffect } from './effects.js';
+import { keepAwake } from './awake.js';
 
 // Dans l’appli Android, seul le mode un seul téléphone existe.
 const inApp = location.hostname === 'appassets.androidplatform.net';
 const root = document.getElementById('app');
 let mode = 'home';
 
-const render = () =>
+const render = () => {
+  keepAwake(mode !== 'home');
   mount(root, mode === 'solo' ? solo.view() : mode === 'multi' ? multi.view() : home(), playEffect);
+};
 
 function go(next) {
   if (mode === 'solo') solo.hide();

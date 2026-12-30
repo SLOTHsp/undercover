@@ -4,6 +4,7 @@ import { h, store } from './dom.js';
 import * as G from '../shared/game.js';
 import * as C from './components.js';
 import { chrono } from './timer.js';
+import { vibrate } from './effects.js';
 
 const SESSION = 'uc.session';
 const NAME = 'uc.name';
@@ -75,6 +76,8 @@ export function createMulti({ render, goHome }) {
         const sameQuestion = g && ui.question === g.questionNumber;
         ui = { open: sameQuestion ? ui.open : false, question: g?.questionNumber };
         uiKey = key;
+        // Un petit signal quand c'est à vous de jouer (le téléphone est souvent posé).
+        if (g?.inGame && g.alive && ['designation', 'debate', 'vote'].includes(g.phase)) vibrate(80);
       }
       render();
     });
@@ -95,6 +98,21 @@ export function createMulti({ render, goHome }) {
         resolve(timeout ? { ok: false, error: 'Le serveur ne répond pas. Réessayez.' } : reply));
     });
 
+  // Un serveur en veille met jusqu'à une minute à répondre : on patiente au lieu d'échouer.
+  const whenConnected = () =>
+    new Promise((resolve, reject) => {
+      if (socket.connected) return resolve();
+      const timer = setTimeout(() => {
+        socket.off('connect', done);
+        reject(new Error('timeout'));
+      }, 75_000);
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      socket.once('connect', done);
+    });
+
   async function resume(current) {
     const reply = await send('resume', current);
     if (!reply.ok) {
@@ -107,9 +125,11 @@ export function createMulti({ render, goHome }) {
     if (busy) return;
     if (!G.cleanName(payload.name)) return update({ error: 'Écrivez votre prénom.' });
     busy = true;
-    update({ error: null });
+    update({ error: null, slow: false });
+    const slow = setTimeout(() => update({ slow: true }), 4000);
     try {
       await connect();
+      await whenConnected();
       const reply = await send(event, payload);
       if (!reply.ok) update({ error: reply.error });
       else {
@@ -120,7 +140,9 @@ export function createMulti({ render, goHome }) {
     } catch {
       update({ error: 'Serveur injoignable. Vérifiez la connexion, ou jouez sur un seul téléphone.' });
     } finally {
+      clearTimeout(slow);
       busy = false;
+      ui.slow = false;
       render();
     }
   }
@@ -173,7 +195,8 @@ export function createMulti({ render, goHome }) {
         h('label', { class: 'field' }, h('span', {}, 'Code de la partie'),
           input('code', { class: 'code-input', maxlength: 4, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCD' })),
         C.errorLine(ui.error),
-        h('button', { type: 'submit', class: 'btn btn-primary', disabled: busy }, 'Rejoindre')),
+        ui.slow ? h('p', { class: 'muted', role: 'status' }, 'Le serveur se réveille, cela peut prendre une minute…') : null,
+        h('button', { type: 'submit', class: 'btn btn-primary', disabled: busy }, busy ? 'Connexion…' : 'Rejoindre')),
       h('div', { class: 'divider' }),
       C.button('Créer une nouvelle partie', () => enter('create', { name: form.name }), { kind: 'secondary', disabled: busy }),
       previous
@@ -250,7 +273,14 @@ export function createMulti({ render, goHome }) {
       leaveButton());
   }
 
-  const progress = (done, total, verb) => h('p', { class: 'muted', role: 'status' }, `${done} sur ${total} ont ${verb}.`);
+  // Qui on attend : les noms aident la table à relancer le retardataire.
+  const waitingFor = (alive, done) => {
+    const late = alive.filter((p) => !done.includes(p.id));
+    if (!late.length) return null;
+    const away = (p) => (state.players.find((x) => x.id === p.id)?.connected === false ? `${p.name} (absent)` : p.name);
+    const names = late.length > 4 ? `${late.slice(0, 3).map(away).join(', ')} et ${late.length - 3} autres` : late.map(away).join(', ');
+    return h('p', { class: 'muted', role: 'status' }, `En attente de ${names}.`);
+  };
 
   // Outils de l'hôte pendant la partie.
   function manage() {
@@ -335,7 +365,7 @@ export function createMulti({ render, goHome }) {
                () => act({ type: 'designate', targetId: target.id }),
                { disabled: !target || sent })]
           : null,
-        progress(game.designated.length, alive.length, 'choisi'),
+        waitingFor(alive, game.designated),
         you.isHost && game.designated.length
           ? C.confirmButton(ui, 'reveal', 'Révéler sans attendre', 'Confirmer la révélation', () => act({ type: 'reveal' }), render, 'secondary')
           : null);
@@ -366,7 +396,7 @@ export function createMulti({ render, goHome }) {
                () => act({ type: 'vote', targetId: target.id }),
                { disabled: !target || sent })]
           : null,
-        progress(game.voted.length, alive.length, 'voté'),
+        waitingFor(alive, game.voted),
         card(),
         you.isHost && game.voted.length
           ? C.confirmButton(ui, 'count', 'Dépouiller sans attendre', 'Confirmer le dépouillement', () => act({ type: 'count' }), render, 'secondary')

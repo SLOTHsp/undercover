@@ -1,6 +1,31 @@
+# Serveur complet avec HTTPS automatique.
+#   1. Faites pointer un nom de domaine vers le serveur (ports 80 et 443 ouverts).
+#   2. DOMAIN=jeu.exemple.fr docker compose up -d --build
+# Sans domaine (essai local) : docker compose up -d --build undercover, puis http://localhost:3000
 services:
   undercover:
     build: .
-    ports:
-      - "3000:3000"
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - parties:/data
+    stop_grace_period: 10s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - undercover
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to undercover:3000
+    volumes:
+      - caddy:/data
+
+volumes:
+  parties:
+  caddy:

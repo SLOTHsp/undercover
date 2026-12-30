@@ -36,18 +36,24 @@ Avec Docker :
 ```sh
 git clone https://github.com/SLOTHsp/undercover.git
 cd undercover
-docker compose up -d --build
 ```
 
-L’appli écoute sur le port 3000. Pour l’ouvrir sur internet, placez-la derrière un proxy HTTPS (Caddy, Nginx, Traefik) qui laisse passer les WebSockets. Avec Caddy :
+`compose.yaml` lance l’appli et Caddy, qui obtient tout seul le certificat HTTPS et laisse passer les WebSockets :
 
-```
-jeu.exemple.fr {
-    reverse_proxy localhost:3000
-}
+```sh
+DOMAIN=jeu.exemple.fr docker compose up -d --build
 ```
 
-Le HTTPS est nécessaire pour le partage du lien et le mode hors ligne. Lancez une seule instance : les parties sont gardées en mémoire.
+Le nom de domaine doit pointer vers le serveur, avec les ports 80 et 443 ouverts. Le HTTPS est nécessaire pour le partage du lien, l’écran qui reste allumé et le mode hors ligne.
+
+Les parties en cours sont sauvegardées dans le volume `parties` : on peut redémarrer ou mettre à jour le serveur au milieu d’une partie, les joueurs reprennent leur place tout seuls. Lancez une seule instance.
+
+## Pour une grande soirée
+
+- **Serveur toujours éveillé.** L’offre gratuite de Render s’endort après 15 minutes sans activité et perd alors ses parties (son disque est effacé). Pour une soirée, préférez le serveur d’un ami (ci-dessus) ou l’offre payante la plus basse de Render (`plan: starter` dans `render.yaml`, quelques euros par mois, à résilier ensuite).
+- **Rester sur l’offre gratuite.** Ouvrez l’appli cinq minutes avant les invités, et faites-la pinger toutes les 5 minutes (par exemple avec UptimeRobot sur `/healthz`) pour qu’elle ne s’endorme pas.
+- **Vérifier avant les invités.** Ouvrez `/healthz` : il doit répondre `{"ok":true,…}`. Faites une partie d’essai à trois avec des téléphones différents.
+- **Pendant la soirée.** L’hôte peut libérer la place d’un joueur qui a changé de téléphone (« Gérer la partie »). Si l’hôte s’absente plus de 90 secondes, un autre joueur prend sa place.
 
 ## Lancer sur son ordinateur
 
